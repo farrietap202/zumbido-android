@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.zumbido.app.model.DownloadedVideo
 import com.zumbido.app.model.UserPreferences
 import com.zumbido.app.model.ViralVideo
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,7 @@ class SettingsRepository(private val context: Context) {
         val HISTORY = stringPreferencesKey("history_json")
         val SEARCH_HISTORY = stringPreferencesKey("search_history_json")
         val FEED_CACHE = stringPreferencesKey("feed_cache_json")
+        val DOWNLOADS = stringPreferencesKey("downloads_json")
         val LAST_PROMPTED_UPDATE = stringPreferencesKey("last_prompted_update_version")
     }
 
@@ -58,6 +60,31 @@ class SettingsRepository(private val context: Context) {
         prefs[Keys.SEARCH_HISTORY]?.let {
             runCatching { json.decodeFromString<List<String>>(it) }.getOrNull()
         } ?: emptyList()
+    }
+
+    val downloadsFlow: Flow<List<DownloadedVideo>> = context.zumbidoDataStore.data.map { prefs ->
+        prefs[Keys.DOWNLOADS]?.let {
+            runCatching { json.decodeFromString<List<DownloadedVideo>>(it) }.getOrNull()
+        } ?: emptyList()
+    }
+
+    suspend fun addDownloadedVideo(item: DownloadedVideo) {
+        context.zumbidoDataStore.edit { prefs ->
+            val current = prefs[Keys.DOWNLOADS]?.let {
+                runCatching { json.decodeFromString<List<DownloadedVideo>>(it) }.getOrNull()
+            } ?: emptyList()
+            val updated = listOf(item) + current.filterNot { it.video.id == item.video.id }
+            prefs[Keys.DOWNLOADS] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun removeDownloadedVideo(videoId: String) {
+        context.zumbidoDataStore.edit { prefs ->
+            val current = prefs[Keys.DOWNLOADS]?.let {
+                runCatching { json.decodeFromString<List<DownloadedVideo>>(it) }.getOrNull()
+            } ?: emptyList()
+            prefs[Keys.DOWNLOADS] = json.encodeToString(current.filterNot { it.video.id == videoId })
+        }
     }
 
     suspend fun updatePreferences(transform: (UserPreferences) -> UserPreferences) {
@@ -134,7 +161,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun saveFeedCache(videos: List<ViralVideo>) {
         if (videos.isEmpty()) return
         context.zumbidoDataStore.edit { prefs ->
-            prefs[Keys.FEED_CACHE] = json.encodeToString(videos.take(120))
+            prefs[Keys.FEED_CACHE] = json.encodeToString(videos.take(320))
         }
     }
 

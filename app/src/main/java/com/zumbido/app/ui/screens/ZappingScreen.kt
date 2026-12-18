@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -77,6 +78,7 @@ fun ZappingScreen(
     adaptive: AdaptiveUiInfo,
     onOpenVideo: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
+    onDownloadVideo: (ViralVideo) -> Unit,
     onShareVideo: (ViralVideo) -> Unit
 ) {
     val ext = LocalZumbidoColors.current
@@ -235,6 +237,14 @@ fun ZappingScreen(
                         contentDescription = "Guardar",
                         onClick = { onToggleFavorite(video) },
                         tint = if (isFav) ext.accentPrimary else Color.White,
+                        containerColor = Color.Black.copy(alpha = 0.55f),
+                        size = 44.dp
+                    )
+                    ActionCircleButton(
+                        icon = Icons.Rounded.Download,
+                        contentDescription = "Descargar video",
+                        onClick = { onDownloadVideo(video) },
+                        tint = ext.accentSecondary,
                         containerColor = Color.Black.copy(alpha = 0.55f),
                         size = 44.dp
                     )

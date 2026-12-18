@@ -230,12 +230,21 @@ def collect_facebook(seen: set) -> list[dict]:
         "Sec-Fetch-Dest": "document",
     }
     pages = [
-        ("LuisitoComunica", "Luisito Comunica", "MX", "FOOD_TRAVEL"),
+        ("ElDeforma", "El Deforma", "MX", "HUMOR"),
         ("enchufetv", "enchufetv", "ALL_HISPANIC", "HUMOR"),
-        ("BadabunOficial", "Badabun", "MX", "PODCAST_REACTIONS"),
-        ("ESPNDeportes", "ESPN Deportes", "ALL_HISPANIC", "SPORTS"),
-        ("PlayGroundMag", "PlayGround", "ES", "CURIOSITIES"),
+        ("BackdoorHumor", "Backdoor Humor", "MX", "HUMOR"),
+        ("memelasdeorizaba", "Memelas de Orizaba", "MX", "HUMOR"),
+        ("Werevertumorro", "Werevertumorro", "MX", "HUMOR"),
         ("ElHormiguero", "El Hormiguero", "ES", "HUMOR"),
+        ("LuisitoComunica", "Luisito Comunica", "MX", "FOOD_TRAVEL"),
+        ("kiwilimon", "Kiwilimón", "MX", "FOOD_TRAVEL"),
+        ("Pictoline", "Pictoline", "ALL_HISPANIC", "CURIOSITIES"),
+        ("Sopitas", "Sopitas", "MX", "CURIOSITIES"),
+        ("PlayGroundMag", "PlayGround", "ES", "CURIOSITIES"),
+        ("BadabunOficial", "Badabun", "MX", "PODCAST_REACTIONS"),
+        ("VengaLaAlegria", "Venga La Alegría", "MX", "PODCAST_REACTIONS"),
+        ("DespiertaAmerica", "Despierta América", "ALL_HISPANIC", "PODCAST_REACTIONS"),
+        ("ESPNDeportes", "ESPN Deportes", "ALL_HISPANIC", "SPORTS"),
         ("shakira", "Shakira", "CO", "MUSIC_DANCE"),
         ("RealMadrid", "Real Madrid C.F.", "ES", "SPORTS"),
         ("fcbarcelona", "FC Barcelona", "ES", "SPORTS"),
@@ -250,7 +259,7 @@ def collect_facebook(seen: set) -> list[dict]:
             continue
         per_page = 0
         for m in re.finditer(r'"playable_url(?:_quality_hd)?":"(https?:\\?/\\?/[^"]+)"', page):
-            if per_page >= 3:
+            if per_page >= 8:
                 break
             win = page[max(0, m.start() - 1600): min(len(page), m.end() + 1800)]
             # Strictly match REAL Video ID (never Page Owner ID!)

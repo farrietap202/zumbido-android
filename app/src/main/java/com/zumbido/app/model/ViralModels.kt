@@ -184,6 +184,16 @@ data class ViralVideo(
 
 @Immutable
 @Serializable
+data class DownloadedVideo(
+    val video: ViralVideo,
+    val localUri: String,
+    val fileName: String,
+    val fileSizeBytes: Long,
+    val downloadedAtMs: Long = System.currentTimeMillis()
+)
+
+@Immutable
+@Serializable
 data class UserPreferences(
     val themeMode: ThemeMode = ThemeMode.DARK,
     val accentPalette: AccentPalette = AccentPalette.NEON_PULSE,

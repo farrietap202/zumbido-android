@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +44,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,11 +100,27 @@ fun HomeScreen(
     onOpenImportUrl: () -> Unit,
     onOpenVideo: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
+    onDownloadVideo: (ViralVideo) -> Unit,
     onShareVideo: (ViralVideo) -> Unit
 ) {
     val ext = LocalZumbidoColors.current
     val columns = adaptive.gridColumns(preferences.layoutStyle)
     var regionMenuExpanded by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
+
+    // Automatic infinite scroll when user reaches the last 4 items (in addition to the manual button)
+    val shouldAutoLoadMore by remember(filteredVideos.size, homeState.isLoadingMore, homeState.isRefreshing) {
+        derivedStateOf {
+            val total = gridState.layoutInfo.totalItemsCount
+            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 6 && lastVisible >= total - 4 && !homeState.isLoadingMore && !homeState.isRefreshing
+        }
+    }
+    LaunchedEffect(shouldAutoLoadMore) {
+        if (shouldAutoLoadMore) {
+            onLoadMore()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Spacious Branded Top Bar (never crowded on narrow phones)
@@ -198,6 +217,7 @@ fun HomeScreen(
         }
 
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(
                 start = adaptive.horizontalPadding,
@@ -513,6 +533,7 @@ fun HomeScreen(
                             animationsEnabled = preferences.animationsEnabled,
                             onClick = { onOpenVideo(video) },
                             onToggleFavorite = { onToggleFavorite(video) },
+                            onDownload = { onDownloadVideo(video) },
                             onShare = { onShareVideo(video) }
                         )
                     }

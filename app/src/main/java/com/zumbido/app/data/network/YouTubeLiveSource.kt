@@ -16,10 +16,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
+data class YouTubeSearchPage(
+    val videos: List<ViralVideo>,
+    val continuationToken: String?
+)
+
 /**
  * Live Spanish-language viral video discovery engine powered by YouTube's public InnerTube endpoints
- * (no API keys needed). Also supports platform-specific viral reel/clip discovery queries so
- * YouTube, Instagram Reels, Facebook Watch, and TikTok backup feeds stay live and 100% playable.
+ * with REAL continuation-token pagination for unlimited results.
  */
 class YouTubeLiveSource(private val client: OkHttpClient) {
 
@@ -73,21 +77,93 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         region: HispanicRegion,
         targetPlatform: Platform = Platform.YOUTUBE,
         forcedCategory: VideoCategory? = null,
-        maxItems: Int = 18
-    ): List<ViralVideo> = withContext(Dispatchers.IO) {
+        maxItems: Int = 28
+    ): List<ViralVideo> = searchSpanishVideosPaged(
+        query = query,
+        region = region,
+        targetPlatform = targetPlatform,
+        forcedCategory = forcedCategory,
+        maxItems = maxItems
+    ).videos
+
+    suspend fun searchSpanishVideosPaged(
+        query: String,
+        region: HispanicRegion,
+        targetPlatform: Platform = Platform.YOUTUBE,
+        forcedCategory: VideoCategory? = null,
+        maxItems: Int = 30
+    ): YouTubeSearchPage = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("context", buildContextJson(region.countryCode))
             put("query", query)
         }
         val body = postInnerTube("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", payload)
-            ?: return@withContext emptyList()
-        extractVideosFromJson(
-            root = body,
-            targetPlatform = targetPlatform,
-            region = region,
-            forcedCategory = forcedCategory,
-            maxItems = maxItems
+            ?: return@withContext YouTubeSearchPage(emptyList(), null)
+        YouTubeSearchPage(
+            videos = extractVideosFromJson(
+                root = body,
+                targetPlatform = targetPlatform,
+                region = region,
+                forcedCategory = forcedCategory,
+                maxItems = maxItems
+            ),
+            continuationToken = extractContinuationToken(body)
         )
+    }
+
+    suspend fun continueSpanishSearch(
+        continuationToken: String,
+        region: HispanicRegion,
+        targetPlatform: Platform = Platform.YOUTUBE,
+        maxItems: Int = 30
+    ): YouTubeSearchPage = withContext(Dispatchers.IO) {
+        val payload = JSONObject().apply {
+            put("context", buildContextJson(region.countryCode))
+            put("continuation", continuationToken)
+        }
+        val body = postInnerTube("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", payload)
+            ?: return@withContext YouTubeSearchPage(emptyList(), null)
+        YouTubeSearchPage(
+            videos = extractVideosFromJson(
+                root = body,
+                targetPlatform = targetPlatform,
+                region = region,
+                forcedCategory = null,
+                maxItems = maxItems
+            ),
+            continuationToken = extractContinuationToken(body)
+        )
+    }
+
+    private fun extractContinuationToken(root: JSONObject): String? {
+        var token: String? = null
+        fun walk(node: Any?) {
+            if (token != null) return
+            when (node) {
+                is JSONObject -> {
+                    val cmd = node.optJSONObject("continuationCommand")
+                    if (cmd != null) {
+                        val t = cmd.optString("token")
+                        if (t.length > 16) {
+                            token = t
+                            return
+                        }
+                    }
+                    val keys = node.keys()
+                    while (keys.hasNext() && token == null) {
+                        walk(node.opt(keys.next()))
+                    }
+                }
+                is JSONArray -> {
+                    for (i in 0 until node.length()) {
+                        if (token != null) break
+                        walk(node.opt(i))
+                    }
+                }
+            }
+        }
+        walk(root)
+        return token
     }
 
     private fun postInnerTube(url: String, payload: JSONObject): JSONObject? {

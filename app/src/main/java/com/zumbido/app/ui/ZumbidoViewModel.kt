@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zumbido.app.ZumbidoApplication
+import com.zumbido.app.data.DownloadProgressState
 import com.zumbido.app.data.SearchEngine
 import com.zumbido.app.data.UpdateCheckStatus
 import com.zumbido.app.data.UpdateReleaseInfo
+import com.zumbido.app.model.DownloadedVideo
 import com.zumbido.app.model.DurationFilter
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.Platform
@@ -69,6 +71,12 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
 
     val searchHistory: StateFlow<List<String>> = settingsRepo.searchHistoryFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val downloads: StateFlow<List<DownloadedVideo>> = settingsRepo.downloadsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _downloadProgress = MutableStateFlow<DownloadProgressState?>(null)
+    val downloadProgress: StateFlow<DownloadProgressState?> = _downloadProgress.asStateFlow()
 
     private val _homeState = MutableStateFlow(HomeUiState())
     val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
@@ -252,7 +260,9 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
     fun openVideo(video: ViralVideo) {
         playbackResolveJob?.cancel()
         _activeVideo.value = video
-        val needsResolve = video.directStreamUrl.isNullOrBlank() &&
+        val isLocalFile = video.directStreamUrl?.startsWith("content://") == true ||
+            video.directStreamUrl?.startsWith("file://") == true
+        val needsResolve = !isLocalFile && video.directStreamUrl.isNullOrBlank() &&
             (video.platform == Platform.TIKTOK || video.platform == Platform.FACEBOOK)
         _isResolvingPlayback.value = needsResolve
 
@@ -260,18 +270,60 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
             settingsRepo.recordWatchHistory(video)
         }
 
+        if (isLocalFile) return
+
         playbackResolveJob = viewModelScope.launch {
             val resolved = runCatching { viralRepo.resolveForPlayback(video) }.getOrDefault(video)
             if (_activeVideo.value?.id == video.id) {
                 _activeVideo.value = resolved
                 _isResolvingPlayback.value = false
-                // Cache fresh stream back into home list so re-opening is instant
                 if (resolved.directStreamUrl != null) {
                     _homeState.update { st ->
                         st.copy(allVideos = st.allVideos.map { if (it.id == resolved.id) resolved else it })
                     }
                 }
             }
+        }
+    }
+
+    fun registerCapturedMediaUrl(videoId: String, mediaUrl: String) {
+        viralRepo.videoDownloader.registerCapturedMediaUrl(videoId, mediaUrl)
+    }
+
+    fun downloadVideo(video: ViralVideo) {
+        if (_downloadProgress.value != null) {
+            showToast("Ya hay una descarga en progreso, espera un momento")
+            return
+        }
+        viewModelScope.launch {
+            _downloadProgress.value = DownloadProgressState(
+                videoId = video.id,
+                title = video.title,
+                progress = -1f,
+                statusText = "Preparando descarga de ${video.platform.displayName}..."
+            )
+            val result = viralRepo.videoDownloader.downloadVideo(video) { pct, text ->
+                _downloadProgress.value = DownloadProgressState(
+                    videoId = video.id,
+                    title = video.title,
+                    progress = pct,
+                    statusText = text
+                )
+            }
+            _downloadProgress.value = null
+            result.onSuccess { saved ->
+                settingsRepo.addDownloadedVideo(saved)
+                showToast("Video guardado en Galería (Movies/Zumbido) y en Descargas")
+            }.onFailure { err ->
+                showToast(err.localizedMessage ?: "No se pudo descargar este video")
+            }
+        }
+    }
+
+    fun removeDownloadedVideo(videoId: String) {
+        viewModelScope.launch {
+            settingsRepo.removeDownloadedVideo(videoId)
+            showToast("Eliminado de la lista de descargas")
         }
     }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.zumbido.app.model.DownloadedVideo
 import com.zumbido.app.model.Platform
 import com.zumbido.app.model.UserPreferences
 import com.zumbido.app.model.ViralVideo
@@ -37,15 +38,18 @@ import com.zumbido.app.ui.components.ZumbidoFilterChip
 import com.zumbido.app.ui.components.platformIcon
 import com.zumbido.app.ui.theme.AdaptiveUiInfo
 import com.zumbido.app.ui.theme.LocalZumbidoColors
+import java.util.Locale
 
 @Composable
 fun SavedScreen(
     favorites: List<ViralVideo>,
+    downloads: List<DownloadedVideo>,
     history: List<ViralVideo>,
     preferences: UserPreferences,
     adaptive: AdaptiveUiInfo,
     onOpenVideo: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
+    onDownloadVideo: (ViralVideo) -> Unit,
     onShareVideo: (ViralVideo) -> Unit,
     onClearHistory: () -> Unit
 ) {
@@ -53,7 +57,21 @@ fun SavedScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var platformFilter by remember { mutableStateOf<Platform?>(null) }
 
-    val sourceList = if (selectedTab == 0) favorites else history
+    val downloadVideos = remember(downloads) {
+        downloads.map { dl ->
+            val mb = String.format(Locale.US, "%.1f MB", dl.fileSizeBytes / (1024.0 * 1024.0))
+            dl.video.copy(
+                directStreamUrl = dl.localUri,
+                publishedLabel = "Offline · $mb"
+            )
+        }
+    }
+
+    val sourceList = when (selectedTab) {
+        0 -> favorites
+        1 -> downloadVideos
+        else -> history
+    }
     val displayed = remember(sourceList, platformFilter) {
         if (platformFilter == null) sourceList
         else sourceList.filter { it.platform == platformFilter }
@@ -77,7 +95,7 @@ fun SavedScreen(
                 text = "Tu Biblioteca",
                 style = MaterialTheme.typography.headlineSmall
             )
-            if (selectedTab == 1 && history.isNotEmpty()) {
+            if (selectedTab == 2 && history.isNotEmpty()) {
                 TextButton(onClick = onClearHistory) {
                     Text("Limpiar historial", color = ext.accentPrimary)
                 }
@@ -86,28 +104,40 @@ fun SavedScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(horizontal = adaptive.horizontalPadding)
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ZumbidoFilterChip(
-                label = "❤️ Guardados (${favorites.size})",
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 }
-            )
-            ZumbidoFilterChip(
-                label = "🕒 Historial (${history.size})",
-                selected = selectedTab == 1,
-                accentOverride = ext.accentSecondary,
-                onClick = { selectedTab = 1 }
-            )
+            item {
+                ZumbidoFilterChip(
+                    label = "❤️ Guardados (${favorites.size})",
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 }
+                )
+            }
+            item {
+                ZumbidoFilterChip(
+                    label = "⬇️ Descargas (${downloads.size})",
+                    selected = selectedTab == 1,
+                    accentOverride = ext.accentSecondary,
+                    onClick = { selectedTab = 1 }
+                )
+            }
+            item {
+                ZumbidoFilterChip(
+                    label = "🕒 Historial (${history.size})",
+                    selected = selectedTab == 2,
+                    accentOverride = ext.accentTertiary,
+                    onClick = { selectedTab = 2 }
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
 
         LazyRow(
             contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding),
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
                 ZumbidoFilterChip(
@@ -138,16 +168,21 @@ fun SavedScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = if (selectedTab == 0) "Aún no tienes videos guardados" else "Tu historial está vacío",
+                        text = when (selectedTab) {
+                            0 -> "Aún no tienes videos guardados"
+                            1 -> "Aún no tienes videos descargados"
+                            else -> "Tu historial está vacío"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = if (selectedTab == 0)
-                            "Toca el ícono de guardar en cualquier video viral de TikTok, Instagram, YouTube o Facebook."
-                        else
-                            "Los videos que reproduzcas en Zumbido aparecerán aquí para volver a verlos al instante.",
+                        text = when (selectedTab) {
+                            0 -> "Toca el ícono de guardar en cualquier video viral de TikTok, Instagram, YouTube o Facebook."
+                            1 -> "Toca el botón Descargar (⬇️) en cualquier video para guardarlo en tu galería (Movies/Zumbido) y verlo aquí sin internet."
+                            else -> "Los videos que reproduzcas en Zumbido aparecerán aquí para volver a verlos al instante."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -175,6 +210,7 @@ fun SavedScreen(
                         animationsEnabled = preferences.animationsEnabled,
                         onClick = { onOpenVideo(video) },
                         onToggleFavorite = { onToggleFavorite(video) },
+                        onDownload = { onDownloadVideo(video) },
                         onShare = { onShareVideo(video) }
                     )
                 }

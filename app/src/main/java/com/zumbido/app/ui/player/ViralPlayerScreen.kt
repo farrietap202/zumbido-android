@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -43,6 +44,8 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -115,6 +118,7 @@ private enum class ActiveEngine {
 fun ViralPlayerScreen(
     video: ViralVideo,
     isResolvingStream: Boolean,
+    isDownloaded: Boolean,
     relatedVideos: List<ViralVideo>,
     isFavorite: Boolean,
     preferences: UserPreferences,
@@ -123,6 +127,8 @@ fun ViralPlayerScreen(
     onSelectRelated: (ViralVideo) -> Unit,
     onPlayNextRandom: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onDownload: () -> Unit,
+    onCapturedMediaUrl: (String, String) -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit
 ) {
@@ -162,6 +168,7 @@ fun ViralPlayerScreen(
                     onToggleFullscreen = { isFullscreen = false },
                     onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
                     onPlayNext = onPlayNextRandom,
+                    onCapturedMediaUrl = onCapturedMediaUrl,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -207,6 +214,7 @@ fun ViralPlayerScreen(
                             onToggleFullscreen = { isFullscreen = true },
                             onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
                             onPlayNext = onPlayNextRandom,
+                            onCapturedMediaUrl = onCapturedMediaUrl,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -214,8 +222,10 @@ fun ViralPlayerScreen(
                     PlayerMetaSummary(
                         video = video,
                         isFavorite = isFavorite,
+                        isDownloaded = isDownloaded,
                         badgeStyle = preferences.badgeStyle,
                         onToggleFavorite = onToggleFavorite,
+                        onDownload = onDownload,
                         onPlayNextRandom = onPlayNextRandom,
                         onShare = onShare,
                         onOpenExternal = onOpenExternal
@@ -277,6 +287,7 @@ fun ViralPlayerScreen(
                         onToggleFullscreen = { isFullscreen = true },
                         onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
                         onPlayNext = onPlayNextRandom,
+                        onCapturedMediaUrl = onCapturedMediaUrl,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -290,8 +301,10 @@ fun ViralPlayerScreen(
                         PlayerMetaSummary(
                             video = video,
                             isFavorite = isFavorite,
+                            isDownloaded = isDownloaded,
                             badgeStyle = preferences.badgeStyle,
                             onToggleFavorite = onToggleFavorite,
+                            onDownload = onDownload,
                             onPlayNextRandom = onPlayNextRandom,
                             onShare = onShare,
                             onOpenExternal = onOpenExternal
@@ -400,6 +413,7 @@ private fun VideoStage(
     onToggleFullscreen: () -> Unit,
     onEngineFallback: () -> Unit,
     onPlayNext: () -> Unit,
+    onCapturedMediaUrl: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (isResolvingStream) {
@@ -439,6 +453,7 @@ private fun VideoStage(
                     reloadNonce = reloadNonce,
                     isFullscreen = isFullscreen,
                     onExitFullscreen = onToggleFullscreen,
+                    onCapturedMediaUrl = onCapturedMediaUrl,
                     modifier = modifier
                 )
             }
@@ -450,6 +465,7 @@ private fun VideoStage(
                 reloadNonce = reloadNonce,
                 isFullscreen = isFullscreen,
                 onExitFullscreen = onToggleFullscreen,
+                onCapturedMediaUrl = onCapturedMediaUrl,
                 modifier = modifier
             )
         }
@@ -460,6 +476,7 @@ private fun VideoStage(
                 reloadNonce = reloadNonce,
                 isFullscreen = isFullscreen,
                 onExitFullscreen = onToggleFullscreen,
+                onCapturedMediaUrl = onCapturedMediaUrl,
                 modifier = modifier
             )
         }
@@ -676,6 +693,7 @@ private fun SmartEmbedWebView(
     reloadNonce: Int,
     isFullscreen: Boolean,
     onExitFullscreen: () -> Unit,
+    onCapturedMediaUrl: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var isLoading by remember(video.id, forceWebPage, reloadNonce) { mutableStateOf(true) }
@@ -706,6 +724,21 @@ private fun SmartEmbedWebView(
                             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
                     }
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): WebResourceResponse? {
+                            val reqUrl = request?.url?.toString().orEmpty()
+                            val lower = reqUrl.lowercase()
+                            if (reqUrl.startsWith("https://") &&
+                                (lower.contains(".mp4") || lower.contains("videoplayback") || lower.contains("mime=video")) &&
+                                !lower.endsWith(".js") && !lower.endsWith(".jpg") && !lower.endsWith(".webp")
+                            ) {
+                                onCapturedMediaUrl(video.id, reqUrl)
+                            }
+                            return super.shouldInterceptRequest(view, request)
+                        }
+
                         override fun onPageFinished(view: WebView?, url: String?) {
                             isLoading = false
                         }
@@ -830,8 +863,10 @@ private fun buildResponsiveEmbedHtml(embedUrl: String): String = """
 private fun PlayerMetaSummary(
     video: ViralVideo,
     isFavorite: Boolean,
+    isDownloaded: Boolean,
     badgeStyle: BadgeStyle,
     onToggleFavorite: () -> Unit,
+    onDownload: () -> Unit,
     onPlayNextRandom: () -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit
@@ -882,11 +917,18 @@ private fun PlayerMetaSummary(
             }
         }
 
-        // Action pills with clean breathing room
+        // Action pills with Download button included
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
+            PlayerActionButton(
+                icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                label = if (isDownloaded) "Bajado" else "Descargar",
+                highlighted = isDownloaded,
+                onClick = onDownload,
+                modifier = Modifier.weight(1f)
+            )
             PlayerActionButton(
                 icon = if (isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                 label = if (isFavorite) "Guardado" else "Guardar",

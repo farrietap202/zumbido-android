@@ -16,12 +16,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmark
@@ -177,6 +185,8 @@ private fun ZumbidoAppRoot(
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val activeVideo by viewModel.activeVideo.collectAsStateWithLifecycle()
@@ -188,6 +198,7 @@ private fun ZumbidoAppRoot(
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
 
     val favoriteIds = remember(favorites) { favorites.map { it.id }.toSet() }
+    val downloadedIds = remember(downloads) { downloads.map { it.video.id }.toSet() }
     val adaptive = rememberAdaptiveUiInfo(tvOverscanSafe = preferences.tvOverscanSafe)
     val ext = LocalZumbidoColors.current
 
@@ -334,6 +345,7 @@ private fun ZumbidoAppRoot(
                             searchState = searchState,
                             searchResults = searchResults,
                             favorites = favorites,
+                            downloads = downloads,
                             favoriteIds = favoriteIds,
                             history = history,
                             searchHistory = searchHistory,
@@ -397,6 +409,7 @@ private fun ZumbidoAppRoot(
                             searchState = searchState,
                             searchResults = searchResults,
                             favorites = favorites,
+                            downloads = downloads,
                             favoriteIds = favoriteIds,
                             history = history,
                             searchHistory = searchHistory,
@@ -429,6 +442,7 @@ private fun ZumbidoAppRoot(
                 ViralPlayerScreen(
                     video = playing,
                     isResolvingStream = isResolvingPlayback,
+                    isDownloaded = downloadedIds.contains(playing.id),
                     relatedVideos = related,
                     isFavorite = favoriteIds.contains(playing.id),
                     preferences = preferences,
@@ -437,9 +451,50 @@ private fun ZumbidoAppRoot(
                     onSelectRelated = { viewModel.openVideo(it) },
                     onPlayNextRandom = { viewModel.playNextFromPool(playing, random = true) },
                     onToggleFavorite = { viewModel.toggleFavorite(playing) },
+                    onDownload = { viewModel.downloadVideo(playing) },
+                    onCapturedMediaUrl = viewModel::registerCapturedMediaUrl,
                     onShare = { shareVideo(playing) },
                     onOpenExternal = { openExternalUrl(playing.videoUrl) }
                 )
+            }
+
+            // Floating Live Video Download Progress Pill (visible across Home, Search & Player)
+            downloadProgress?.let { dl ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = ext.cardElevated,
+                    border = BorderStroke(1.2.dp, ext.accentSecondary),
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 72.dp)
+                        .fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = dl.statusText,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        if (dl.progress < 0f) {
+                            LinearProgressIndicator(
+                                color = ext.accentSecondary,
+                                trackColor = ext.subtleSurface,
+                                modifier = Modifier.fillMaxWidth().height(5.dp)
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { dl.progress },
+                                color = ext.accentSecondary,
+                                trackColor = ext.subtleSurface,
+                                modifier = Modifier.fillMaxWidth().height(5.dp)
+                            )
+                        }
+                    }
+                }
             }
 
             // Exit Confirmation Dialog (Back button on Home or Settings exit button)
@@ -498,6 +553,7 @@ private fun TabContentHost(
     searchState: com.zumbido.app.ui.SearchUiState,
     searchResults: List<ViralVideo>,
     favorites: List<ViralVideo>,
+    downloads: List<com.zumbido.app.model.DownloadedVideo>,
     favoriteIds: Set<String>,
     history: List<ViralVideo>,
     searchHistory: List<String>,
@@ -539,6 +595,7 @@ private fun TabContentHost(
             onOpenImportUrl = onOpenImportDialog,
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
+            onDownloadVideo = viewModel::downloadVideo,
             onShareVideo = onShareVideo
         )
         MainTab.ZAPPING -> ZappingScreen(
@@ -548,6 +605,7 @@ private fun TabContentHost(
             adaptive = adaptive,
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
+            onDownloadVideo = viewModel::downloadVideo,
             onShareVideo = onShareVideo
         )
         MainTab.SEARCH -> SearchScreen(
@@ -569,15 +627,18 @@ private fun TabContentHost(
             onLoadMoreSearch = viewModel::loadMoreSearchResults,
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
+            onDownloadVideo = viewModel::downloadVideo,
             onShareVideo = onShareVideo
         )
         MainTab.SAVED -> SavedScreen(
             favorites = favorites,
+            downloads = downloads,
             history = history,
             preferences = preferences,
             adaptive = adaptive,
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
+            onDownloadVideo = viewModel::downloadVideo,
             onShareVideo = onShareVideo,
             onClearHistory = viewModel::clearWatchHistory
         )

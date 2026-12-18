@@ -21,6 +21,11 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -89,10 +94,25 @@ fun SearchScreen(
     onLoadMoreSearch: () -> Unit,
     onOpenVideo: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
+    onDownloadVideo: (ViralVideo) -> Unit,
     onShareVideo: (ViralVideo) -> Unit
 ) {
     val ext = LocalZumbidoColors.current
     val columns = adaptive.gridColumns(preferences.layoutStyle)
+    val gridState = rememberLazyGridState()
+
+    val shouldAutoLoadMore by remember(results.size, searchState.isLoadingMore, searchState.isSearchingRemote) {
+        derivedStateOf {
+            val total = gridState.layoutInfo.totalItemsCount
+            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 6 && lastVisible >= total - 4 && !searchState.isLoadingMore && !searchState.isSearchingRemote
+        }
+    }
+    LaunchedEffect(shouldAutoLoadMore) {
+        if (shouldAutoLoadMore) {
+            onLoadMoreSearch()
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Smart Search Input Bar
@@ -158,6 +178,7 @@ fun SearchScreen(
         }
 
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(
                 start = adaptive.horizontalPadding,
@@ -362,6 +383,7 @@ fun SearchScreen(
                             animationsEnabled = preferences.animationsEnabled,
                             onClick = { onOpenVideo(video) },
                             onToggleFavorite = { onToggleFavorite(video) },
+                            onDownload = { onDownloadVideo(video) },
                             onShare = { onShareVideo(video) }
                         )
                     }

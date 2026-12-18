@@ -30,12 +30,21 @@ class FacebookLiveSource(private val client: OkHttpClient) {
     )
 
     private val verifiedHispanicPages = listOf(
-        FbPageSpec("LuisitoComunica", "Luisito Comunica", HispanicRegion.MX, VideoCategory.FOOD_TRAVEL, listOf("luisito", "viaje", "viajes", "comida", "mexico", "curiosidades")),
+        FbPageSpec("ElDeforma", "El Deforma", HispanicRegion.MX, VideoCategory.HUMOR, listOf("humor", "memes", "comedia", "risa", "mexico", "satira", "gracioso")),
         FbPageSpec("enchufetv", "enchufetv", HispanicRegion.ALL_HISPANIC, VideoCategory.HUMOR, listOf("humor", "comedia", "risa", "sketch", "latino", "meme", "chiste")),
-        FbPageSpec("BadabunOficial", "Badabun", HispanicRegion.MX, VideoCategory.PODCAST_REACTIONS, listOf("badabun", "viral", "reto", "entrevista", "mexico", "pareja")),
-        FbPageSpec("ESPNDeportes", "ESPN Deportes", HispanicRegion.ALL_HISPANIC, VideoCategory.SPORTS, listOf("futbol", "deportes", "gol", "messi", "espn", "nba", "boxeo")),
-        FbPageSpec("PlayGroundMag", "PlayGround", HispanicRegion.ES, VideoCategory.CURIOSITIES, listOf("curiosidades", "historia", "ciencia", "viral", "espana", "datos")),
+        FbPageSpec("BackdoorHumor", "Backdoor Humor", HispanicRegion.MX, VideoCategory.HUMOR, listOf("humor", "comedia", "sketch", "risa", "chiste", "gracioso", "parodia")),
+        FbPageSpec("memelasdeorizaba", "Memelas de Orizaba", HispanicRegion.MX, VideoCategory.HUMOR, listOf("memes", "humor", "risa", "mexico", "comedia", "gracioso")),
+        FbPageSpec("Werevertumorro", "Werevertumorro", HispanicRegion.MX, VideoCategory.HUMOR, listOf("humor", "comedia", "risa", "mexico", "latino", "viral")),
         FbPageSpec("ElHormiguero", "El Hormiguero", HispanicRegion.ES, VideoCategory.HUMOR, listOf("humor", "entrevista", "espana", "risa", "famosos", "comedia")),
+        FbPageSpec("LuisitoComunica", "Luisito Comunica", HispanicRegion.MX, VideoCategory.FOOD_TRAVEL, listOf("luisito", "viaje", "viajes", "comida", "mexico", "curiosidades")),
+        FbPageSpec("kiwilimon", "Kiwilimón", HispanicRegion.MX, VideoCategory.FOOD_TRAVEL, listOf("receta", "cocina", "comida", "postre", "tacos", "facil", "chef")),
+        FbPageSpec("Pictoline", "Pictoline", HispanicRegion.ALL_HISPANIC, VideoCategory.CURIOSITIES, listOf("curiosidades", "humor", "datos", "ciencia", "historia", "viral")),
+        FbPageSpec("Sopitas", "Sopitas", HispanicRegion.MX, VideoCategory.CURIOSITIES, listOf("viral", "noticias", "curiosidades", "musica", "cine", "deportes")),
+        FbPageSpec("PlayGroundMag", "PlayGround", HispanicRegion.ES, VideoCategory.CURIOSITIES, listOf("curiosidades", "historia", "ciencia", "viral", "espana", "datos")),
+        FbPageSpec("BadabunOficial", "Badabun", HispanicRegion.MX, VideoCategory.PODCAST_REACTIONS, listOf("badabun", "viral", "reto", "entrevista", "mexico", "pareja")),
+        FbPageSpec("VengaLaAlegria", "Venga La Alegría", HispanicRegion.MX, VideoCategory.PODCAST_REACTIONS, listOf("humor", "famosos", "entretenimiento", "mexico", "viral", "risa")),
+        FbPageSpec("DespiertaAmerica", "Despierta América", HispanicRegion.ALL_HISPANIC, VideoCategory.PODCAST_REACTIONS, listOf("latino", "famosos", "entretenimiento", "humor", "viral")),
+        FbPageSpec("ESPNDeportes", "ESPN Deportes", HispanicRegion.ALL_HISPANIC, VideoCategory.SPORTS, listOf("futbol", "deportes", "gol", "messi", "espn", "nba", "boxeo")),
         FbPageSpec("shakira", "Shakira", HispanicRegion.CO, VideoCategory.MUSIC_DANCE, listOf("shakira", "musica", "baile", "cancion", "colombia", "concierto")),
         FbPageSpec("RealMadrid", "Real Madrid C.F.", HispanicRegion.ES, VideoCategory.SPORTS, listOf("real madrid", "futbol", "gol", "champions", "espana", "deporte")),
         FbPageSpec("fcbarcelona", "FC Barcelona", HispanicRegion.ES, VideoCategory.SPORTS, listOf("barcelona", "barca", "futbol", "gol", "laliga", "deporte")),
@@ -50,25 +59,25 @@ class FacebookLiveSource(private val client: OkHttpClient) {
     suspend fun fetchLiveVideos(
         region: HispanicRegion,
         pageOffset: Int = 0,
-        maxTotal: Int = 20
+        maxTotal: Int = 48
     ): List<ViralVideo> = coroutineScope {
         val ordered = when (region) {
             HispanicRegion.ALL_HISPANIC -> verifiedHispanicPages
             else -> verifiedHispanicPages.filter { it.region == region } +
                 verifiedHispanicPages.filterNot { it.region == region }
         }
-        val sliceStart = (pageOffset * 6) % ordered.size
-        val selected = (0 until 6).map { i -> ordered[(sliceStart + i) % ordered.size] }
-        val maxPerPage = if (pageOffset == 0) 4 else 6
+        val batchSize = 7
+        val sliceStart = (pageOffset * batchSize) % ordered.size
+        val selected = (0 until batchSize).map { i -> ordered[(sliceStart + i) % ordered.size] }
 
         val batches = selected.map { spec ->
-            async(Dispatchers.IO) { fetchPageVideos(spec, maxPerPage = maxPerPage) }
+            async(Dispatchers.IO) { fetchPageVideos(spec, maxPerPage = 12) }
         }.awaitAll()
 
         interleaveUnique(batches, maxTotal)
     }
 
-    suspend fun searchLiveVideos(query: String, maxTotal: Int = 14): List<ViralVideo> = coroutineScope {
+    suspend fun searchLiveVideos(query: String, maxTotal: Int = 36): List<ViralVideo> = coroutineScope {
         val qNorm = Formatters.normalizeForSearch(query)
         val tokens = qNorm.split(" ").filter { it.length >= 2 }
         val rankedPages = verifiedHispanicPages
@@ -76,10 +85,10 @@ class FacebookLiveSource(private val client: OkHttpClient) {
                 val text = Formatters.normalizeForSearch("${spec.displayName} ${spec.keywords.joinToString(" ")}")
                 tokens.count { tok -> text.contains(tok) }
             }
-            .take(5)
+            .take(8)
 
         val batches = rankedPages.map { spec ->
-            async(Dispatchers.IO) { fetchPageVideos(spec, maxPerPage = 6) }
+            async(Dispatchers.IO) { fetchPageVideos(spec, maxPerPage = 12) }
         }.awaitAll()
 
         interleaveUnique(batches, maxTotal)
