@@ -33,6 +33,7 @@ class SettingsRepository(private val context: Context) {
         val HISTORY = stringPreferencesKey("history_json")
         val SEARCH_HISTORY = stringPreferencesKey("search_history_json")
         val FEED_CACHE = stringPreferencesKey("feed_cache_json")
+        val LAST_PROMPTED_UPDATE = stringPreferencesKey("last_prompted_update_version")
     }
 
     val preferencesFlow: Flow<UserPreferences> = context.zumbidoDataStore.data.map { prefs ->
@@ -140,6 +141,16 @@ class SettingsRepository(private val context: Context) {
     suspend fun loadFeedCache(): List<ViralVideo> {
         val raw = context.zumbidoDataStore.data.first()[Keys.FEED_CACHE] ?: return emptyList()
         return runCatching { json.decodeFromString<List<ViralVideo>>(raw) }.getOrDefault(emptyList())
+    }
+
+    suspend fun getLastPromptedUpdateVersion(): String {
+        return context.zumbidoDataStore.data.first()[Keys.LAST_PROMPTED_UPDATE].orEmpty()
+    }
+
+    suspend fun setLastPromptedUpdateVersion(version: String) {
+        context.zumbidoDataStore.edit { prefs ->
+            prefs[Keys.LAST_PROMPTED_UPDATE] = version
+        }
     }
 
     suspend fun clearFeedCache() {

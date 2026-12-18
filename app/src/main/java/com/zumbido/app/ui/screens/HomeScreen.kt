@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -90,6 +91,7 @@ fun HomeScreen(
     onReshuffle: () -> Unit,
     onSurpriseMe: () -> Unit,
     onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
     onCheckAppUpdate: () -> Unit,
     onQuickToggleTheme: () -> Unit,
     onOpenImportUrl: () -> Unit,
@@ -513,6 +515,55 @@ fun HomeScreen(
                             onToggleFavorite = { onToggleFavorite(video) },
                             onShare = { onShareVideo(video) }
                         )
+                    }
+                }
+
+                // Prominent Endless "Cargar más videos" Button (touch & TV D-Pad ready)
+                item(span = { GridItemSpan(maxLineSpan) }, key = "load_more_home") {
+                    val btnShape = RoundedCornerShape(16.dp)
+                    Surface(
+                        shape = btnShape,
+                        color = ext.cardElevated,
+                        border = BorderStroke(1.2.dp, ext.accentPrimary.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 12.dp)
+                            .clip(btnShape)
+                            .tvFocusRing(shape = btnShape, animationsEnabled = preferences.animationsEnabled)
+                            .clickable(enabled = !homeState.isLoadingMore, onClick = onLoadMore)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 15.dp)
+                        ) {
+                            if (homeState.isLoadingMore) {
+                                CircularProgressIndicator(
+                                    color = ext.accentPrimary,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = "Cargando más videos virales...",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddCircleOutline,
+                                    contentDescription = null,
+                                    tint = ext.accentPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Cargar más videos (${filteredVideos.size} mostrados)",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
                     }
                 }
             }

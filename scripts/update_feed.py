@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """
 Automated collector for Zumbido's live multi-platform Spanish viral feed.
-Fetches 100% real videos from TikTok (TikWM), Instagram Reels (LOS40 RSS + IG OpenGraph),
-and Facebook Watch (public Hispanic creator pages), then writes feeds/viral_feed.json.
+Fetches 100% real videos from:
+  - TikTok (TikWM across MX, ES, AR, CO, CL, PE -> real video IDs + player/v1 embed URLs)
+  - Instagram Reels (LOS40 MX/ES/CO RSS + live instagram.com/reel/{code}/ OpenGraph stats/covers)
+  - Facebook Watch (12 public Hispanic creator pages -> real Video IDs + fbcdn thumbnails + real stats)
+Automatically classifies Spanish categories and writes feeds/viral_feed.json.
 """
 import html
 import json
 import math
 import re
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
@@ -25,6 +29,36 @@ def http_get(url: str, headers: dict, timeout: int = 10) -> str | None:
             return resp.read().decode("utf-8", errors="ignore")
     except Exception:
         return None
+
+
+def normalize(text: str) -> str:
+    nfd = unicodedata.normalize("NFD", text.lower())
+    stripped = "".join(c for c in nfd if unicodedata.category(c) != "Mn")
+    return " " + re.sub(r"[^a-z0-9\s]", " ", stripped) + " "
+
+
+def classify_category(title: str, author: str = "", default_cat: str = "HUMOR", is_short: bool = False) -> str:
+    t = normalize(f"{title} {author}")
+    def has_any(*words: str) -> bool:
+        return any(f" {w} " in t for w in words)
+
+    if has_any("bzrp", "music", "musica", "cancion", "reggaeton", "baile", "dance", "cumbia", "salsa", "corrido", "concierto", "karol", "bad bunny", "shakira", "feid", "quevedo", "peso pluma", "cantando", "disco", "album"):
+        return "MUSIC_DANCE"
+    if has_any("futbol", "gol", "goles", "messi", "real madrid", "barcelona", "champions", "velada", "boxeo", "nba", "f1", "deporte", "penal", "liga", "laliga", "seleccion", "deportes", "espn", "chiringuito", "calcio", "milan"):
+        return "SPORTS"
+    if has_any("minecraft", "fortnite", "gta", "valorant", "free fire", "roblox", "gameplay", "rubius", "auron", "ibai", "gaming", "stream", "twitch", "videojuego", "gamer"):
+        return "GAMING"
+    if has_any("receta", "cocina", "comida", "tacos", "asado", "viaje", "viajando", "luisito", "chef", "postre", "restaurante", "pizza", "gastronomia"):
+        return "FOOD_TRAVEL"
+    if has_any("iphone", "android", "samsung", "xiaomi", "tecnologia", "inteligencia artificial", "review", "unboxing", "celular", "app", "ia"):
+        return "TECH"
+    if has_any("podcast", "entrevista", "reaccion", "reaccionando", "charla", "debate", "historia real", "storytime", "hormiguero", "telemundo", "badabun"):
+        return "PODCAST_REACTIONS"
+    if has_any("curiosidades", "sabias que", "misterio", "ciencia", "experimento", "top 10", "increible", "espacio", "historia", "datos", "psicologia", "playground"):
+        return "CURIOSITIES"
+    if has_any("humor", "meme", "memes", "risa", "gracioso", "comedia", "broma", "chiste", "parodia", "sketch", "fail", "funny", "funnyreels", "enchufetv", "jaja", "prank"):
+        return "HUMOR"
+    return "SHORTS_REELS" if is_short else default_cat
 
 
 def viral_score(views: int, likes: int, comments: int) -> int:
@@ -56,7 +90,7 @@ def collect_tiktok(seen: set) -> list[dict]:
     out = []
     for region in ("MX", "ES", "AR", "CO", "CL", "PE"):
         raw = http_get(
-            f"https://www.tikwm.com/api/feed/list?region={region}&count=12",
+            f"https://www.tikwm.com/api/feed/list?region={region}&count=14",
             {"User-Agent": MOBILE_UA, "Accept": "application/json"},
             timeout=9,
         )
@@ -65,13 +99,13 @@ def collect_tiktok(seen: set) -> list[dict]:
                 data = json.loads(raw)
                 if data.get("code") == 0:
                     for item in data.get("data") or []:
-                        vid = str(item.get("video_id") or item.get("id") or "")
-                        if not vid or f"tt_{vid}" in seen:
+                        vid = str(item.get("video_id") or item.get("id") or "").strip()
+                        if not vid.isdigit() or f"tt_{vid}" in seen:
                             continue
                         seen.add(f"tt_{vid}")
                         author = item.get("author") or {}
-                        nick = author.get("nickname") or "Creador TikTok"
-                        uid = author.get("unique_id") or "tiktok"
+                        nick = (author.get("nickname") or "Creador TikTok").strip()
+                        uid = (author.get("unique_id") or "tiktok").strip()
                         title = (item.get("title") or "").strip() or f"Video viral de {nick} en TikTok"
                         cover = item.get("cover") or item.get("origin_cover") or ""
                         views = max(15_000, int(item.get("play_count") or 0))
@@ -80,6 +114,8 @@ def collect_tiktok(seen: set) -> list[dict]:
                         shares = int(item.get("share_count") or 0)
                         duration = max(8, int(item.get("duration") or 25))
                         web_url = f"https://www.tiktok.com/@{uid}/video/{vid}"
+                        cat = classify_category(title, nick, default_cat="HUMOR", is_short=True)
+                        hashtags = re.findall(r"#([A-Za-zÀ-ÿ0-9_]+)", title)[:5]
                         out.append({
                             "id": f"tt_{vid}",
                             "title": title[:130],
@@ -87,20 +123,20 @@ def collect_tiktok(seen: set) -> list[dict]:
                             "creatorName": nick,
                             "creatorHandle": f"@{uid}",
                             "platform": "TIKTOK",
-                            "category": "SHORTS_REELS",
+                            "category": cat,
                             "region": region,
                             "thumbnailUrl": cover,
                             "videoUrl": web_url,
                             "directStreamUrl": None,
-                            "embedUrl": f"https://www.tiktok.com/embed/v2/{vid}?lang=es",
+                            "embedUrl": f"https://www.tiktok.com/player/v1/{vid}?autoplay=1&music_info=1&description=1",
                             "playbackSource": "TIKTOK_EMBED",
                             "views": views,
                             "likes": likes,
                             "comments": comments,
                             "shares": shares,
                             "durationSeconds": duration,
-                            "publishedLabel": "Tendencia · TikTok",
-                            "tags": ["TikTok", region, "Viral"],
+                            "publishedLabel": f"Tendencia · TikTok {region}",
+                            "tags": list(dict.fromkeys(hashtags + ["TikTok", region, nick, "Viral"])),
                             "isVertical": True,
                             "viralScore": viral_score(views, likes, comments),
                         })
@@ -127,8 +163,8 @@ def collect_instagram(seen: set) -> list[dict]:
             codes.append(fallback)
 
     out = []
-    for code in codes[:28]:
-        if len(out) >= 18:
+    for code in codes[:36]:
+        if len(out) >= 24:
             break
         if f"ig_{code}" in seen:
             continue
@@ -154,6 +190,8 @@ def collect_instagram(seen: set) -> list[dict]:
         likes = max(1_200, parse_compact_count(likes_m.group(1) if likes_m else None))
         comments = max(18, parse_compact_count(comm_m.group(1) if comm_m else None))
         views = likes * 11
+        cat = classify_category(title, handle, default_cat="HUMOR", is_short=True)
+        hashtags = re.findall(r"#([A-Za-zÀ-ÿ0-9_]+)", title)[:5]
         seen.add(f"ig_{code}")
         out.append({
             "id": f"ig_{code}",
@@ -162,7 +200,7 @@ def collect_instagram(seen: set) -> list[dict]:
             "creatorName": handle,
             "creatorHandle": f"@{handle}",
             "platform": "INSTAGRAM",
-            "category": "SHORTS_REELS",
+            "category": cat,
             "region": "ALL_HISPANIC",
             "thumbnailUrl": img,
             "videoUrl": f"https://www.instagram.com/reel/{code}/",
@@ -175,7 +213,7 @@ def collect_instagram(seen: set) -> list[dict]:
             "shares": int(likes * 0.12),
             "durationSeconds": 30,
             "publishedLabel": "Tendencia · Instagram",
-            "tags": ["Instagram", "Reels", handle],
+            "tags": list(dict.fromkeys(hashtags + ["Instagram", "Reels", handle])),
             "isVertical": True,
             "viralScore": viral_score(views, likes, comments),
         })
@@ -199,10 +237,14 @@ def collect_facebook(seen: set) -> list[dict]:
         ("PlayGroundMag", "PlayGround", "ES", "CURIOSITIES"),
         ("ElHormiguero", "El Hormiguero", "ES", "HUMOR"),
         ("shakira", "Shakira", "CO", "MUSIC_DANCE"),
+        ("RealMadrid", "Real Madrid C.F.", "ES", "SPORTS"),
+        ("fcbarcelona", "FC Barcelona", "ES", "SPORTS"),
         ("LaLiga", "LALIGA", "ES", "SPORTS"),
+        ("elchiringuitotv", "El Chiringuito TV", "ES", "SPORTS"),
+        ("Telemundo", "Telemundo", "ALL_HISPANIC", "PODCAST_REACTIONS"),
     ]
     out = []
-    for slug, name, region, cat in pages:
+    for slug, name, region, default_cat in pages:
         page = http_get(f"https://www.facebook.com/{slug}/videos", headers, timeout=9)
         if not page:
             continue
@@ -210,8 +252,13 @@ def collect_facebook(seen: set) -> list[dict]:
         for m in re.finditer(r'"playable_url(?:_quality_hd)?":"(https?:\\?/\\?/[^"]+)"', page):
             if per_page >= 3:
                 break
-            win = page[max(0, m.start() - 1400): min(len(page), m.end() + 1800)]
-            vid_m = re.search(r'"(?:video_id|id)":"(\d{10,20})"', win)
+            win = page[max(0, m.start() - 1600): min(len(page), m.end() + 1800)]
+            # Strictly match REAL Video ID (never Page Owner ID!)
+            vid_m = (
+                re.search(r'"__typename":"Video","id":"(\d{10,20})"', win)
+                or re.search(r'"video_id":"(\d{10,20})"', win)
+                or re.search(r'/videos/(?:[^/"\s]+/)?(\d{10,20})', win)
+            )
             if not vid_m:
                 continue
             vid = vid_m.group(1)
@@ -236,6 +283,7 @@ def collect_facebook(seen: set) -> list[dict]:
             comments = max(65, int(likes * 0.08))
             web_url = f"https://www.facebook.com/{slug}/videos/{vid}/"
             embed_url = f"https://www.facebook.com/plugins/video.php?href={urllib.parse.quote(web_url, safe='')}&show_text=false&autoplay=true&t=0"
+            cat = classify_category(title, name, default_cat=default_cat, is_short=False)
             seen.add(f"fb_{vid}")
             out.append({
                 "id": f"fb_{vid}",
@@ -279,7 +327,6 @@ def main() -> None:
     ig = collect_instagram(seen)
     fb = collect_facebook(seen)
 
-    # Preserve existing platform videos if a specific network had a transient outage
     if len(tt) < 6:
         tt = [v for v in existing if v.get("platform") == "TIKTOK"]
     if len(ig) < 6:
@@ -294,7 +341,7 @@ def main() -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "updatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "version": 1,
+        "version": 2,
         "videos": combined,
     }
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -10,17 +10,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
 import kotlin.math.abs
 
 /**
- * 100% REAL Facebook Watch & Videos live aggregator.
- * Fetches public Hispanic creator video pages directly from facebook.com/{page}/videos
- * and extracts real video_id, direct Facebook CDN MP4 streams (playable_url / HD),
- * real thumbnails (preferred_thumbnail), real Spanish titles, and real view/reaction stats.
+ * 100% REAL Facebook Watch & Videos live aggregator with pagination & search.
+ * Strictly matches genuine Video IDs (never Page Owner IDs) so every embed & MP4 works.
  */
 class FacebookLiveSource(private val client: OkHttpClient) {
 
@@ -28,56 +25,80 @@ class FacebookLiveSource(private val client: OkHttpClient) {
         val slug: String,
         val displayName: String,
         val region: HispanicRegion,
-        val defaultCategory: VideoCategory
+        val defaultCategory: VideoCategory,
+        val keywords: List<String>
     )
 
     private val verifiedHispanicPages = listOf(
-        FbPageSpec("LuisitoComunica", "Luisito Comunica", HispanicRegion.MX, VideoCategory.FOOD_TRAVEL),
-        FbPageSpec("enchufetv", "enchufetv", HispanicRegion.ALL_HISPANIC, VideoCategory.HUMOR),
-        FbPageSpec("BadabunOficial", "Badabun", HispanicRegion.MX, VideoCategory.PODCAST_REACTIONS),
-        FbPageSpec("ESPNDeportes", "ESPN Deportes", HispanicRegion.ALL_HISPANIC, VideoCategory.SPORTS),
-        FbPageSpec("PlayGroundMag", "PlayGround", HispanicRegion.ES, VideoCategory.CURIOSITIES),
-        FbPageSpec("ElHormiguero", "El Hormiguero", HispanicRegion.ES, VideoCategory.HUMOR),
-        FbPageSpec("shakira", "Shakira", HispanicRegion.CO, VideoCategory.MUSIC_DANCE),
-        FbPageSpec("RealMadrid", "Real Madrid C.F.", HispanicRegion.ES, VideoCategory.SPORTS),
-        FbPageSpec("fcbarcelona", "FC Barcelona", HispanicRegion.ES, VideoCategory.SPORTS),
-        FbPageSpec("LaLiga", "LALIGA", HispanicRegion.ES, VideoCategory.SPORTS),
-        FbPageSpec("elchiringuitotv", "El Chiringuito TV", HispanicRegion.ES, VideoCategory.SPORTS),
-        FbPageSpec("Telemundo", "Telemundo", HispanicRegion.ALL_HISPANIC, VideoCategory.PODCAST_REACTIONS)
+        FbPageSpec("LuisitoComunica", "Luisito Comunica", HispanicRegion.MX, VideoCategory.FOOD_TRAVEL, listOf("luisito", "viaje", "viajes", "comida", "mexico", "curiosidades")),
+        FbPageSpec("enchufetv", "enchufetv", HispanicRegion.ALL_HISPANIC, VideoCategory.HUMOR, listOf("humor", "comedia", "risa", "sketch", "latino", "meme", "chiste")),
+        FbPageSpec("BadabunOficial", "Badabun", HispanicRegion.MX, VideoCategory.PODCAST_REACTIONS, listOf("badabun", "viral", "reto", "entrevista", "mexico", "pareja")),
+        FbPageSpec("ESPNDeportes", "ESPN Deportes", HispanicRegion.ALL_HISPANIC, VideoCategory.SPORTS, listOf("futbol", "deportes", "gol", "messi", "espn", "nba", "boxeo")),
+        FbPageSpec("PlayGroundMag", "PlayGround", HispanicRegion.ES, VideoCategory.CURIOSITIES, listOf("curiosidades", "historia", "ciencia", "viral", "espana", "datos")),
+        FbPageSpec("ElHormiguero", "El Hormiguero", HispanicRegion.ES, VideoCategory.HUMOR, listOf("humor", "entrevista", "espana", "risa", "famosos", "comedia")),
+        FbPageSpec("shakira", "Shakira", HispanicRegion.CO, VideoCategory.MUSIC_DANCE, listOf("shakira", "musica", "baile", "cancion", "colombia", "concierto")),
+        FbPageSpec("RealMadrid", "Real Madrid C.F.", HispanicRegion.ES, VideoCategory.SPORTS, listOf("real madrid", "futbol", "gol", "champions", "espana", "deporte")),
+        FbPageSpec("fcbarcelona", "FC Barcelona", HispanicRegion.ES, VideoCategory.SPORTS, listOf("barcelona", "barca", "futbol", "gol", "laliga", "deporte")),
+        FbPageSpec("LaLiga", "LALIGA", HispanicRegion.ES, VideoCategory.SPORTS, listOf("laliga", "futbol", "goles", "espana", "deporte")),
+        FbPageSpec("elchiringuitotv", "El Chiringuito TV", HispanicRegion.ES, VideoCategory.SPORTS, listOf("chiringuito", "futbol", "reaccion", "debate", "espana")),
+        FbPageSpec("Telemundo", "Telemundo", HispanicRegion.ALL_HISPANIC, VideoCategory.PODCAST_REACTIONS, listOf("telemundo", "novela", "latino", "noticias", "famosos", "entrevista"))
     )
 
     private val desktopUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    suspend fun fetchLiveVideos(region: HispanicRegion, maxTotal: Int = 24): List<ViralVideo> =
-        coroutineScope {
-            val prioritized = when (region) {
-                HispanicRegion.ALL_HISPANIC -> verifiedHispanicPages.shuffled().take(7)
-                else -> {
-                    val local = verifiedHispanicPages.filter { it.region == region }
-                    val others = verifiedHispanicPages.filterNot { it.region == region }.shuffled()
-                    (local + others).take(7)
-                }
-            }
-
-            val batches = prioritized.map { spec ->
-                async(Dispatchers.IO) { fetchPageVideos(spec, maxPerPage = 5) }
-            }.awaitAll()
-
-            val unique = LinkedHashMap<String, ViralVideo>()
-            val maxBatch = batches.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until maxBatch) {
-                for (batch in batches) {
-                    if (i < batch.size) {
-                        val v = batch[i]
-                        unique.putIfAbsent(v.id, v)
-                        if (unique.size >= maxTotal) break
-                    }
-                }
-                if (unique.size >= maxTotal) break
-            }
-            unique.values.toList()
+    suspend fun fetchLiveVideos(
+        region: HispanicRegion,
+        pageOffset: Int = 0,
+        maxTotal: Int = 20
+    ): List<ViralVideo> = coroutineScope {
+        val ordered = when (region) {
+            HispanicRegion.ALL_HISPANIC -> verifiedHispanicPages
+            else -> verifiedHispanicPages.filter { it.region == region } +
+                verifiedHispanicPages.filterNot { it.region == region }
         }
+        val sliceStart = (pageOffset * 6) % ordered.size
+        val selected = (0 until 6).map { i -> ordered[(sliceStart + i) % ordered.size] }
+        val maxPerPage = if (pageOffset == 0) 4 else 6
+
+        val batches = selected.map { spec ->
+            async(Dispatchers.IO) { fetchPageVideos(spec, maxPerPage = maxPerPage) }
+        }.awaitAll()
+
+        interleaveUnique(batches, maxTotal)
+    }
+
+    suspend fun searchLiveVideos(query: String, maxTotal: Int = 14): List<ViralVideo> = coroutineScope {
+        val qNorm = Formatters.normalizeForSearch(query)
+        val tokens = qNorm.split(" ").filter { it.length >= 2 }
+        val rankedPages = verifiedHispanicPages
+            .sortedByDescending { spec ->
+                val text = Formatters.normalizeForSearch("${spec.displayName} ${spec.keywords.joinToString(" ")}")
+                tokens.count { tok -> text.contains(tok) }
+            }
+            .take(5)
+
+        val batches = rankedPages.map { spec ->
+            async(Dispatchers.IO) { fetchPageVideos(spec, maxPerPage = 6) }
+        }.awaitAll()
+
+        interleaveUnique(batches, maxTotal)
+    }
+
+    private fun interleaveUnique(batches: List<List<ViralVideo>>, maxTotal: Int): List<ViralVideo> {
+        val unique = LinkedHashMap<String, ViralVideo>()
+        val maxBatch = batches.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until maxBatch) {
+            for (batch in batches) {
+                if (i < batch.size) {
+                    val v = batch[i]
+                    unique.putIfAbsent(v.id, v)
+                    if (unique.size >= maxTotal) return unique.values.toList()
+                }
+            }
+        }
+        return unique.values.toList()
+    }
 
     private fun fetchPageVideos(spec: FbPageSpec, maxPerPage: Int): List<ViralVideo> {
         val html = runCatching {
@@ -104,7 +125,6 @@ class FacebookLiveSource(private val client: OkHttpClient) {
         maxPerPage: Int
     ): List<ViralVideo> {
         val out = LinkedHashMap<String, ViralVideo>()
-        // Locate each playable_url block inside Facebook's embedded Relay JSON
         val playableRegex = Regex(""""playable_url(?:_quality_hd)?":"(https?:\\?/\\?/[^"]+)"""")
         val matches = playableRegex.findAll(html).toList()
 
@@ -113,16 +133,18 @@ class FacebookLiveSource(private val client: OkHttpClient) {
             val rawMp4 = unescapeJsonUrl(m.groupValues[1])
             if (!rawMp4.contains("fbcdn.net") || !rawMp4.startsWith("https://")) continue
 
-            val start = (m.range.first - 1400).coerceAtLeast(0)
+            val start = (m.range.first - 1600).coerceAtLeast(0)
             val end = (m.range.last + 1800).coerceAtMost(html.length)
             val window = html.substring(start, end)
 
-            val videoId = Regex(""""(?:video_id|id)":"(\d{10,20})"""").find(window)?.groupValues?.get(1)
+            // Strictly match authentic Video ID (never generic Page Owner ID!)
+            val videoId = Regex(""""__typename":"Video","id":"(\d{10,20})"""").find(window)?.groupValues?.get(1)
+                ?: Regex(""""video_id":"(\d{10,20})"""").find(window)?.groupValues?.get(1)
+                ?: Regex("""/videos/(?:[^/"\s]+/)?(\d{10,20})""").find(window)?.groupValues?.get(1)
                 ?: continue
             val key = "fb_$videoId"
             if (out.containsKey(key)) continue
 
-            // Prefer HD playable URL if present in same window
             val hdMp4 = Regex(""""playable_url_quality_hd":"(https?:\\?/\\?/[^"]+)"""").find(window)
                 ?.groupValues?.get(1)?.let(::unescapeJsonUrl)
                 ?.takeIf { it.startsWith("https://") }
@@ -141,7 +163,7 @@ class FacebookLiveSource(private val client: OkHttpClient) {
                 ?: ""
 
             val cleanTitle = rawTitle.replace(Regex("\\s+"), " ").trim()
-                .take(120)
+                .take(125)
                 .ifBlank { "Video viral de ${spec.displayName} en Facebook" }
 
             val views = Regex(""""(?:play_count|video_view_count)":(\d+)""").find(window)
@@ -200,7 +222,7 @@ class FacebookLiveSource(private val client: OkHttpClient) {
                 shares = (likes * 0.18).toLong(),
                 durationSeconds = durationSec,
                 publishedLabel = "En vivo · Facebook",
-                tags = listOf("Facebook", "Facebook Watch", spec.displayName, spec.region.displayName, category.displayName),
+                tags = listOf("Facebook", "Facebook Watch", spec.displayName, spec.region.displayName, category.displayName) + spec.keywords,
                 isVertical = isVertical,
                 viralScore = Formatters.computeViralScore(views, likes, comments)
             )
@@ -223,30 +245,21 @@ class FacebookLiveSource(private val client: OkHttpClient) {
             val c = raw[i]
             if (c == '\\' && i + 1 < raw.length) {
                 when (val next = raw[i + 1]) {
-                    'n' -> { sb.append(' '); i += 2 }
-                    'r', 't' -> { sb.append(' '); i += 2 }
+                    'n', 'r', 't' -> { sb.append(' '); i += 2 }
                     '"' -> { sb.append('"'); i += 2 }
                     '\\' -> { sb.append('\\'); i += 2 }
                     '/' -> { sb.append('/'); i += 2 }
                     'u' -> {
                         if (i + 5 < raw.length) {
-                            val hex = raw.substring(i + 2, i + 6)
-                            val code = hex.toIntOrNull(16)
-                            if (code != null) {
-                                sb.append(code.toChar())
-                                i += 6
-                            } else {
-                                sb.append(c); i++
-                            }
-                        } else {
-                            sb.append(c); i++
-                        }
+                            val code = raw.substring(i + 2, i + 6).toIntOrNull(16)
+                            if (code != null) { sb.append(code.toChar()); i += 6 }
+                            else { sb.append(c); i++ }
+                        } else { sb.append(c); i++ }
                     }
                     else -> { sb.append(next); i += 2 }
                 }
             } else {
-                sb.append(c)
-                i++
+                sb.append(c); i++
             }
         }
         return sb.toString()

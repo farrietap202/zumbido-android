@@ -24,10 +24,16 @@ class TikTokLiveSource(private val client: OkHttpClient) {
     private val userAgent =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-    suspend fun fetchTrending(region: HispanicRegion, count: Int = 24): List<ViralVideo> =
+    suspend fun fetchTrending(region: HispanicRegion, pageOffset: Int = 0, count: Int = 24): List<ViralVideo> =
         withContext(Dispatchers.IO) {
-            val regionsToTry = when (region) {
-                HispanicRegion.ALL_HISPANIC -> listOf("MX", "ES", "AR", "CO")
+            val allRegions = listOf("MX", "ES", "AR", "CO", "CL", "PE")
+            val regionsToTry = when {
+                pageOffset > 0 -> {
+                    val idx1 = (pageOffset * 2) % allRegions.size
+                    val idx2 = (idx1 + 1) % allRegions.size
+                    listOf(allRegions[idx1], allRegions[idx2])
+                }
+                region == HispanicRegion.ALL_HISPANIC -> listOf("MX", "ES", "AR", "CO")
                 else -> listOf(region.countryCode, if (region.countryCode == "MX") "ES" else "MX")
             }
             val collected = LinkedHashMap<String, ViralVideo>()
@@ -36,7 +42,6 @@ class TikTokLiveSource(private val client: OkHttpClient) {
             for ((index, code) in regionsToTry.withIndex()) {
                 if (collected.size >= count) break
                 if (index > 0) {
-                    // Respect TikWM free tier (1 req/sec) so calls 2..N never fail!
                     delay(1_450L)
                 }
                 val batch = fetchRegionFeed(code, perCall)
@@ -117,7 +122,7 @@ class TikTokLiveSource(private val client: OkHttpClient) {
             )
 
             val webUrl = "https://www.tiktok.com/@$uniqueId/video/$videoId"
-            val embedUrl = "https://www.tiktok.com/embed/v2/$videoId?lang=es"
+            val embedUrl = "https://www.tiktok.com/player/v1/$videoId?autoplay=1&music_info=1&description=1"
 
             list.add(
                 ViralVideo(

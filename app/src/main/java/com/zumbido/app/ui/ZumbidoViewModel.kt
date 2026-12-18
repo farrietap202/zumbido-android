@@ -34,6 +34,8 @@ data class HomeUiState(
     val shuffleSeed: Long = System.currentTimeMillis(),
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val loadMorePage: Int = 1,
     val statusBanner: String? = null
 )
 
@@ -44,7 +46,9 @@ data class SearchUiState(
     val durationFilter: DurationFilter = DurationFilter.ANY,
     val sortMode: SortMode = SortMode.MOST_VIRAL,
     val remoteResults: List<ViralVideo> = emptyList(),
-    val isSearchingRemote: Boolean = false
+    val isSearchingRemote: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val searchPage: Int = 0
 )
 
 class ZumbidoViewModel(application: Application) : AndroidViewModel(application) {
@@ -74,6 +78,12 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
 
     private val _activeVideo = MutableStateFlow<ViralVideo?>(null)
     val activeVideo: StateFlow<ViralVideo?> = _activeVideo.asStateFlow()
+
+    private val _isResolvingPlayback = MutableStateFlow(false)
+    val isResolvingPlayback: StateFlow<Boolean> = _isResolvingPlayback.asStateFlow()
+
+    private var playbackResolveJob: Job? = null
+    private var lastAutoUpdateCheckMs: Long = 0L
 
     private val _cacheSizeBytes = MutableStateFlow(0L)
     val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
@@ -144,7 +154,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
             }
             refreshFeed(initialPrefs.region, silent = false)
             refreshCacheSize()
-            checkForAppUpdate(showDialogIfChecked = false)
+            checkForAppUpdate(manualRequest = false)
             if (initialPrefs.sleepTimerMinutes > 0) {
                 armSleepTimer(initialPrefs.sleepTimerMinutes)
             }
@@ -163,11 +173,43 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
                     allVideos = merged,
                     isLoading = false,
                     isRefreshing = false,
+                    loadMorePage = 1,
                     shuffleSeed = System.currentTimeMillis(),
                     statusBanner = null
                 )
             }
             refreshCacheSize()
+        }
+    }
+
+    fun loadMoreHomeVideos() {
+        val state = _homeState.value
+        if (state.isLoadingMore || state.isRefreshing) return
+        viewModelScope.launch {
+            _homeState.update { it.copy(isLoadingMore = true) }
+            val existingIds = state.allVideos.map { it.id }.toSet()
+            val more = runCatching {
+                viralRepo.loadMoreViralVideos(
+                    page = state.loadMorePage,
+                    region = preferences.value.region,
+                    selectedPlatform = state.selectedPlatform,
+                    existingIds = existingIds
+                )
+            }.getOrDefault(emptyList())
+
+            _homeState.update { curr ->
+                val combined = (curr.allVideos + more).distinctBy { it.id }
+                curr.copy(
+                    allVideos = combined,
+                    isLoadingMore = false,
+                    loadMorePage = curr.loadMorePage + 1
+                )
+            }
+            if (more.isNotEmpty()) {
+                showToast("+${more.size} videos nuevos cargados")
+            } else {
+                showToast("Catálogo actualizado · Prueba otra categoría o mezcla")
+            }
         }
     }
 
@@ -208,13 +250,34 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun openVideo(video: ViralVideo) {
+        playbackResolveJob?.cancel()
         _activeVideo.value = video
+        val needsResolve = video.directStreamUrl.isNullOrBlank() &&
+            (video.platform == Platform.TIKTOK || video.platform == Platform.FACEBOOK)
+        _isResolvingPlayback.value = needsResolve
+
         viewModelScope.launch {
             settingsRepo.recordWatchHistory(video)
+        }
+
+        playbackResolveJob = viewModelScope.launch {
+            val resolved = runCatching { viralRepo.resolveForPlayback(video) }.getOrDefault(video)
+            if (_activeVideo.value?.id == video.id) {
+                _activeVideo.value = resolved
+                _isResolvingPlayback.value = false
+                // Cache fresh stream back into home list so re-opening is instant
+                if (resolved.directStreamUrl != null) {
+                    _homeState.update { st ->
+                        st.copy(allVideos = st.allVideos.map { if (it.id == resolved.id) resolved else it })
+                    }
+                }
+            }
         }
     }
 
     fun closePlayer() {
+        playbackResolveJob?.cancel()
+        _isResolvingPlayback.value = false
         _activeVideo.value = null
     }
 
@@ -263,20 +326,51 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private suspend fun executeLiveSearch(query: String) {
-        _searchState.update { it.copy(isSearchingRemote = true) }
+        _searchState.update { it.copy(isSearchingRemote = true, searchPage = 0) }
         val remote = runCatching {
             viralRepo.searchLiveAcrossPlatforms(
                 query = query,
                 region = preferences.value.region,
-                platformFilter = _searchState.value.selectedPlatform
+                platformFilter = _searchState.value.selectedPlatform,
+                page = 0
             )
         }.getOrDefault(emptyList())
         _searchState.update {
-            it.copy(remoteResults = remote, isSearchingRemote = false)
+            it.copy(remoteResults = remote, isSearchingRemote = false, searchPage = 1)
         }
-        // If user pasted a direct URL and it parsed cleanly, open it right away on submit
         if (viralRepo.urlParser.looksLikeVideoUrl(query) && remote.size == 1) {
             openVideo(remote.first())
+        }
+    }
+
+    fun loadMoreSearchResults() {
+        val st = _searchState.value
+        if (st.isLoadingMore || st.isSearchingRemote) return
+        val q = st.query.trim()
+        if (q.length < 2) {
+            loadMoreHomeVideos()
+            return
+        }
+        viewModelScope.launch {
+            _searchState.update { it.copy(isLoadingMore = true) }
+            val extra = runCatching {
+                viralRepo.searchLiveAcrossPlatforms(
+                    query = q,
+                    region = preferences.value.region,
+                    platformFilter = st.selectedPlatform,
+                    page = st.searchPage
+                )
+            }.getOrDefault(emptyList())
+            val prevSize = st.remoteResults.size
+            _searchState.update { curr ->
+                curr.copy(
+                    remoteResults = (curr.remoteResults + extra).distinctBy { it.id },
+                    isLoadingMore = false,
+                    searchPage = curr.searchPage + 1
+                )
+            }
+            val added = _searchState.value.remoteResults.size - prevSize
+            if (added > 0) showToast("+$added resultados nuevos")
         }
     }
 
@@ -378,19 +472,30 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun checkForAppUpdate(showDialogIfChecked: Boolean = true) {
+    fun checkForAppUpdate(manualRequest: Boolean = true) {
+        val now = System.currentTimeMillis()
+        if (!manualRequest && now - lastAutoUpdateCheckMs < 20 * 60_000L) return
+        lastAutoUpdateCheckMs = now
+
         viewModelScope.launch {
-            if (showDialogIfChecked) {
+            if (manualRequest) {
                 _showUpdateDialog.value = true
                 _updateStatus.value = UpdateCheckStatus.Checking
             }
             val result = appUpdater.checkForUpdate()
             _updateStatus.value = result
-            if (!showDialogIfChecked && result !is UpdateCheckStatus.Available) {
-                // Keep quiet on automatic startup check unless an update is actually available
-                if (result is UpdateCheckStatus.Error) {
-                    _updateStatus.value = UpdateCheckStatus.Idle
+            if (result is UpdateCheckStatus.Available) {
+                if (manualRequest) {
+                    _showUpdateDialog.value = true
+                } else {
+                    val lastPrompted = settingsRepo.getLastPromptedUpdateVersion()
+                    if (lastPrompted != result.release.versionName) {
+                        settingsRepo.setLastPromptedUpdateVersion(result.release.versionName)
+                        _showUpdateDialog.value = true
+                    }
                 }
+            } else if (!manualRequest && result is UpdateCheckStatus.Error) {
+                _updateStatus.value = UpdateCheckStatus.Idle
             }
         }
     }
@@ -398,7 +503,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
     fun openUpdateDialog() {
         _showUpdateDialog.value = true
         if (_updateStatus.value is UpdateCheckStatus.Idle) {
-            checkForAppUpdate(showDialogIfChecked = true)
+            checkForAppUpdate(manualRequest = true)
         }
     }
 

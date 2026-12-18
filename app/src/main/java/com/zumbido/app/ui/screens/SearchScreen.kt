@@ -27,11 +27,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +86,7 @@ fun SearchScreen(
     onSelectSort: (SortMode) -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
+    onLoadMoreSearch: () -> Unit,
     onOpenVideo: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
     onShareVideo: (ViralVideo) -> Unit
@@ -360,6 +364,49 @@ fun SearchScreen(
                             onToggleFavorite = { onToggleFavorite(video) },
                             onShare = { onShareVideo(video) }
                         )
+                    }
+                }
+
+                item(span = { GridItemSpan(maxLineSpan) }, key = "load_more_search") {
+                    val btnShape = RoundedCornerShape(16.dp)
+                    Surface(
+                        shape = btnShape,
+                        color = ext.cardElevated,
+                        border = BorderStroke(1.2.dp, ext.accentSecondary.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 12.dp)
+                            .clip(btnShape)
+                            .tvFocusRing(shape = btnShape, animationsEnabled = preferences.animationsEnabled)
+                            .clickable(enabled = !searchState.isLoadingMore, onClick = onLoadMoreSearch)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+                        ) {
+                            if (searchState.isLoadingMore) {
+                                CircularProgressIndicator(
+                                    color = ext.accentSecondary,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text("Buscando más videos...", style = MaterialTheme.typography.titleSmall)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddCircleOutline,
+                                    contentDescription = null,
+                                    tint = ext.accentSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Cargar más resultados",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -128,6 +128,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Automatic background OTA check on resume (throttled every 20 min)
+        viewModel.checkForAppUpdate(manualRequest = false)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingShareIntent(intent)
@@ -174,6 +180,7 @@ private fun ZumbidoAppRoot(
     val history by viewModel.history.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val activeVideo by viewModel.activeVideo.collectAsStateWithLifecycle()
+    val isResolvingPlayback by viewModel.isResolvingPlayback.collectAsStateWithLifecycle()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val sleepTimerExpired by viewModel.sleepTimerExpired.collectAsStateWithLifecycle()
@@ -334,7 +341,7 @@ private fun ZumbidoAppRoot(
                             cacheSizeBytes = cacheSizeBytes,
                             updateStatus = updateStatus,
                             adaptive = adaptive,
-                            onCheckAppUpdate = { viewModel.checkForAppUpdate(showDialogIfChecked = true) },
+                            onCheckAppUpdate = { viewModel.checkForAppUpdate(manualRequest = true) },
                             onLaunchVoiceSearch = ::launchVoiceSearch,
                             onOpenImportDialog = { showImportDialog = true },
                             onShareVideo = ::shareVideo,
@@ -397,7 +404,7 @@ private fun ZumbidoAppRoot(
                             cacheSizeBytes = cacheSizeBytes,
                             updateStatus = updateStatus,
                             adaptive = adaptive,
-                            onCheckAppUpdate = { viewModel.checkForAppUpdate(showDialogIfChecked = true) },
+                            onCheckAppUpdate = { viewModel.checkForAppUpdate(manualRequest = true) },
                             onLaunchVoiceSearch = ::launchVoiceSearch,
                             onOpenImportDialog = { showImportDialog = true },
                             onShareVideo = ::shareVideo,
@@ -421,6 +428,7 @@ private fun ZumbidoAppRoot(
                 }
                 ViralPlayerScreen(
                     video = playing,
+                    isResolvingStream = isResolvingPlayback,
                     relatedVideos = related,
                     isFavorite = favoriteIds.contains(playing.id),
                     preferences = preferences,
@@ -467,7 +475,7 @@ private fun ZumbidoAppRoot(
                 AppUpdateDialog(
                     status = updateStatus,
                     onDismiss = { viewModel.dismissUpdateDialog() },
-                    onCheckAgain = { viewModel.checkForAppUpdate(showDialogIfChecked = true) },
+                    onCheckAgain = { viewModel.checkForAppUpdate(manualRequest = true) },
                     onStartDownload = { rel ->
                         viewModel.downloadUpdate(rel) { apkFile ->
                             installApkFile(apkFile)
@@ -520,6 +528,7 @@ private fun TabContentHost(
             onReshuffle = viewModel::reshuffleNow,
             onSurpriseMe = viewModel::openSurpriseVideo,
             onRefresh = { viewModel.refreshFeed() },
+            onLoadMore = viewModel::loadMoreHomeVideos,
             onCheckAppUpdate = onCheckAppUpdate,
             onQuickToggleTheme = {
                 viewModel.updatePreferences { prefs ->
@@ -557,6 +566,7 @@ private fun TabContentHost(
             onSelectSort = viewModel::setSearchSort,
             onRemoveHistory = viewModel::removeSearchHistoryItem,
             onClearHistory = viewModel::clearSearchHistory,
+            onLoadMoreSearch = viewModel::loadMoreSearchResults,
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onShareVideo = onShareVideo

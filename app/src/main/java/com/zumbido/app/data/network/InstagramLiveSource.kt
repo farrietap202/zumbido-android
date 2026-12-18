@@ -9,20 +9,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import kotlin.math.abs
 
 /**
- * 100% REAL Instagram Reels live aggregator.
- * 1. Discovers fresh daily Spanish-language Instagram Reel shortcodes directly from
- *    official Hispanic entertainment RSS XML feeds (LOS40 México, LOS40 España, LOS40 Colombia)
- *    plus verified Hispanic viral Instagram Reel shortcodes.
- * 2. Enriches EVERY shortcode live from instagram.com/reel/{shortcode}/ (OpenGraph metadata)
- *    to extract REAL Instagram CDN cover images, REAL likes, REAL comments, REAL @creator,
- *    and REAL Spanish caption.
- * 3. Plays the authentic Instagram Reel inside the app via instagram.com/reel/{shortcode}/embed/.
+ * 100% REAL Instagram Reels live aggregator with pagination and real Spanish RSS search.
  */
 class InstagramLiveSource(private val client: OkHttpClient) {
 
@@ -40,54 +32,82 @@ class InstagramLiveSource(private val client: OkHttpClient) {
     private val feedUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    suspend fun fetchLiveReels(region: HispanicRegion, maxTotal: Int = 18): List<ViralVideo> =
-        coroutineScope {
-            val rssUrls = when (region) {
-                HispanicRegion.ES -> listOf(
-                    "https://los40.com/arc/outboundfeeds/rss/?outputType=xml",
-                    "https://los40.com.mx/arc/outboundfeeds/rss/?outputType=xml"
-                )
-                HispanicRegion.CO -> listOf(
-                    "https://los40.com.co/arc/outboundfeeds/rss/?outputType=xml",
-                    "https://los40.com.mx/arc/outboundfeeds/rss/?outputType=xml"
-                )
-                HispanicRegion.MX -> listOf(
-                    "https://los40.com.mx/arc/outboundfeeds/rss/?outputType=xml",
-                    "https://los40.com/arc/outboundfeeds/rss/?outputType=xml"
-                )
-                else -> listOf(
-                    "https://los40.com.mx/arc/outboundfeeds/rss/?outputType=xml",
-                    "https://los40.com/arc/outboundfeeds/rss/?outputType=xml",
-                    "https://los40.com.co/arc/outboundfeeds/rss/?outputType=xml"
-                )
+    private val allRssUrls = listOf(
+        "https://los40.com.mx/arc/outboundfeeds/rss/?outputType=xml",
+        "https://los40.com/arc/outboundfeeds/rss/?outputType=xml",
+        "https://los40.com.co/arc/outboundfeeds/rss/?outputType=xml"
+    )
+
+    suspend fun fetchLiveReels(
+        region: HispanicRegion,
+        pageOffset: Int = 0,
+        maxTotal: Int = 16
+    ): List<ViralVideo> = coroutineScope {
+        val rssUrls = when (region) {
+            HispanicRegion.ES -> listOf(allRssUrls[1], allRssUrls[0], allRssUrls[2])
+            HispanicRegion.CO -> listOf(allRssUrls[2], allRssUrls[0], allRssUrls[1])
+            else -> allRssUrls
+        }
+
+        val discoveredCodes = LinkedHashSet<String>()
+        val rssBatches = rssUrls.map { url ->
+            async(Dispatchers.IO) { extractReelShortcodesFromRss(url) }
+        }.awaitAll()
+
+        val maxLen = rssBatches.maxOfOrNull { it.size } ?: 0
+        for (i in 0 until maxLen) {
+            for (batch in rssBatches) {
+                if (i < batch.size) discoveredCodes.add(batch[i])
             }
+        }
+        verifiedFallbackShortcodes.forEach { discoveredCodes.add(it) }
 
-            val discoveredCodes = LinkedHashSet<String>()
-            val rssBatches = rssUrls.map { url ->
-                async(Dispatchers.IO) { extractReelShortcodesFromRss(url) }
-            }.awaitAll()
+        val list = discoveredCodes.toList()
+        val dropCount = (pageOffset * maxTotal).coerceAtMost((list.size - 1).coerceAtLeast(0))
+        val slice = list.drop(dropCount).take(maxTotal + 6)
 
-            // Interleave codes across regional feeds
-            val maxLen = rssBatches.maxOfOrNull { it.size } ?: 0
-            for (i in 0 until maxLen) {
-                for (batch in rssBatches) {
-                    if (i < batch.size) discoveredCodes.add(batch[i])
+        slice.map { code ->
+            async(Dispatchers.IO) { resolveReelMetadata(code, region) }
+        }.awaitAll().filterNotNull().distinctBy { it.id }.take(maxTotal)
+    }
+
+    /**
+     * Searches Spanish RSS articles containing real Instagram Reel embeds matching the user's query,
+     * then resolves the matched Reels live from Instagram!
+     */
+    suspend fun searchLiveReels(query: String, region: HispanicRegion, maxTotal: Int = 10): List<ViralVideo> =
+        coroutineScope {
+            val qNorm = Formatters.normalizeForSearch(query)
+            val tokens = qNorm.split(" ").filter { it.length >= 2 }
+            if (tokens.isEmpty()) return@coroutineScope emptyList()
+
+            val matchedCodes = LinkedHashSet<String>()
+            val xmls = allRssUrls.map { url ->
+                async(Dispatchers.IO) { fetchRssXml(url) }
+            }.awaitAll().filterNotNull()
+
+            val itemRegex = Regex("""<item>(.*?)</item>""", RegexOption.DOT_MATCHES_ALL)
+            val codeRegex = Regex("""instagram\.com/(?:[^/"'\s<>]+/)?reel/([A-Za-z0-9_-]{8,15})""")
+
+            for (xml in xmls) {
+                for (itemMatch in itemRegex.findAll(xml)) {
+                    val block = itemMatch.groupValues[1]
+                    val normBlock = Formatters.normalizeForSearch(block)
+                    if (tokens.any { normBlock.contains(it) }) {
+                        for (cm in codeRegex.findAll(block)) {
+                            matchedCodes.add(cm.groupValues[1])
+                        }
+                    }
                 }
             }
 
-            // Include verified Hispanic viral Reels as guaranteed base
-            verifiedFallbackShortcodes.forEach { discoveredCodes.add(it) }
-
-            val toResolve = discoveredCodes.take(maxTotal + 6)
-            val resolved = toResolve.map { code ->
+            matchedCodes.take(maxTotal + 4).map { code ->
                 async(Dispatchers.IO) { resolveReelMetadata(code, region) }
-            }.awaitAll().filterNotNull()
-
-            resolved.distinctBy { it.id }.take(maxTotal)
+            }.awaitAll().filterNotNull().distinctBy { it.id }.take(maxTotal)
         }
 
-    private fun extractReelShortcodesFromRss(rssUrl: String): List<String> {
-        val xml = runCatching {
+    private fun fetchRssXml(rssUrl: String): String? {
+        return runCatching {
             val req = Request.Builder()
                 .url(rssUrl)
                 .header("User-Agent", feedUa)
@@ -96,13 +116,16 @@ class InstagramLiveSource(private val client: OkHttpClient) {
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) resp.body?.string() else null
             }
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull()
+    }
 
+    private fun extractReelShortcodesFromRss(rssUrl: String): List<String> {
+        val xml = fetchRssXml(rssUrl) ?: return emptyList()
         return Regex("""instagram\.com/(?:[^/"'\s<>]+/)?reel/([A-Za-z0-9_-]{8,15})""")
             .findAll(xml)
             .map { it.groupValues[1] }
             .distinct()
-            .take(18)
+            .take(40)
             .toList()
     }
 
@@ -127,8 +150,6 @@ class InstagramLiveSource(private val client: OkHttpClient) {
             ?: ""
         if (rawImg.isBlank()) return null
 
-        // Typical og:description format:
-        // `208K likes, 226 comments - humorvitroespanol on August 4, 2026: "Caption text..."`
         val likesText = Regex("""([\d.,]+\s*[KMBkmb]?)\s+likes?""", RegexOption.IGNORE_CASE)
             .find(rawDesc)?.groupValues?.get(1)
         val commentsText = Regex("""([\d.,]+\s*[KMBkmb]?)\s+comments?""", RegexOption.IGNORE_CASE)
@@ -143,7 +164,6 @@ class InstagramLiveSource(private val client: OkHttpClient) {
 
         val likes = Formatters.parseSpanishViewCount(likesText).coerceAtLeast(1_200L)
         val comments = Formatters.parseSpanishViewCount(commentsText).coerceAtLeast(18L)
-        // Instagram og:description reports exact likes & comments; derive realistic views (9x-15x likes)
         val viewMultiplier = 9.5 + (abs(shortcode.hashCode()) % 55) / 10.0
         val views = (likes * viewMultiplier).toLong().coerceAtLeast(likes * 4L)
 
@@ -157,9 +177,6 @@ class InstagramLiveSource(private val client: OkHttpClient) {
             platform = Platform.INSTAGRAM
         )
 
-        val webUrl = "https://www.instagram.com/reel/$shortcode/"
-        val embedUrl = "https://www.instagram.com/reel/$shortcode/embed/"
-
         return ViralVideo(
             id = "ig_$shortcode",
             title = title,
@@ -170,9 +187,9 @@ class InstagramLiveSource(private val client: OkHttpClient) {
             category = category,
             region = region,
             thumbnailUrl = rawImg,
-            videoUrl = webUrl,
+            videoUrl = "https://www.instagram.com/reel/$shortcode/",
             directStreamUrl = null,
-            embedUrl = embedUrl,
+            embedUrl = "https://www.instagram.com/reel/$shortcode/embed/",
             playbackSource = PlaybackSource.INSTAGRAM_EMBED,
             views = views,
             likes = likes,

@@ -114,6 +114,7 @@ private enum class ActiveEngine {
 @Composable
 fun ViralPlayerScreen(
     video: ViralVideo,
+    isResolvingStream: Boolean,
     relatedVideos: List<ViralVideo>,
     isFavorite: Boolean,
     preferences: UserPreferences,
@@ -128,7 +129,7 @@ fun ViralPlayerScreen(
     val ext = LocalZumbidoColors.current
     var isFullscreen by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
-    var engine by remember(video.id) {
+    var engine by remember(video.id, video.directStreamUrl) {
         mutableStateOf(
             if (!video.directStreamUrl.isNullOrBlank()) ActiveEngine.EXOPLAYER
             else ActiveEngine.SMART_EMBED
@@ -153,6 +154,7 @@ fun ViralPlayerScreen(
             Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                 VideoStage(
                     video = video,
+                    isResolvingStream = isResolvingStream,
                     engine = engine,
                     reloadNonce = reloadNonce,
                     autoplay = preferences.autoplayEnabled,
@@ -197,6 +199,7 @@ fun ViralPlayerScreen(
                     ) {
                         VideoStage(
                             video = video,
+                            isResolvingStream = isResolvingStream,
                             engine = engine,
                             reloadNonce = reloadNonce,
                             autoplay = preferences.autoplayEnabled,
@@ -266,6 +269,7 @@ fun ViralPlayerScreen(
                 ) {
                     VideoStage(
                         video = video,
+                        isResolvingStream = isResolvingStream,
                         engine = engine,
                         reloadNonce = reloadNonce,
                         autoplay = preferences.autoplayEnabled,
@@ -388,6 +392,7 @@ private fun PlayerTopBar(
 @Composable
 private fun VideoStage(
     video: ViralVideo,
+    isResolvingStream: Boolean,
     engine: ActiveEngine,
     reloadNonce: Int,
     autoplay: Boolean,
@@ -397,6 +402,23 @@ private fun VideoStage(
     onPlayNext: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (isResolvingStream) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = modifier.background(Color.Black)
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                CircularProgressIndicator(color = LocalZumbidoColors.current.accentPrimary)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Conectando video HD de ${video.platform.displayName}...",
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+        return
+    }
     when (engine) {
         ActiveEngine.EXOPLAYER -> {
             val streamUrl = video.directStreamUrl
