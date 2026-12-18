@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,7 +42,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Download
@@ -90,6 +93,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -135,6 +139,8 @@ fun ViralPlayerScreen(
     val ext = LocalZumbidoColors.current
     var isFullscreen by remember { mutableStateOf(false) }
     var reloadNonce by remember { mutableIntStateOf(0) }
+    // Live video aspect ratio detected by ExoPlayer (null = infer from platform/metadata)
+    var detectedRatio by remember(video.id) { mutableStateOf<Float?>(null) }
     var engine by remember(video.id, video.directStreamUrl) {
         mutableStateOf(
             if (!video.directStreamUrl.isNullOrBlank()) ActiveEngine.EXOPLAYER
@@ -169,6 +175,8 @@ fun ViralPlayerScreen(
                     onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
                     onPlayNext = onPlayNextRandom,
                     onCapturedMediaUrl = onCapturedMediaUrl,
+                    onVideoRatioDetected = { detectedRatio = it },
+                    screenWidthDp = adaptive.screenWidthDp,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -215,6 +223,8 @@ fun ViralPlayerScreen(
                             onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
                             onPlayNext = onPlayNextRandom,
                             onCapturedMediaUrl = onCapturedMediaUrl,
+                            onVideoRatioDetected = { detectedRatio = it },
+                            screenWidthDp = adaptive.screenWidthDp,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -270,62 +280,100 @@ fun ViralPlayerScreen(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
 
-                val playerRatio = if (video.isVertical && engine == ActiveEngine.EXOPLAYER) 9f / 11.5f else 16f / 9.5f
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(playerRatio)
-                        .background(Color.Black)
-                ) {
-                    VideoStage(
-                        video = video,
-                        isResolvingStream = isResolvingStream,
-                        engine = engine,
-                        reloadNonce = reloadNonce,
-                        autoplay = preferences.autoplayEnabled,
-                        isFullscreen = false,
-                        onToggleFullscreen = { isFullscreen = true },
-                        onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
-                        onPlayNext = onPlayNextRandom,
-                        onCapturedMediaUrl = onCapturedMediaUrl,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                // Adaptive viewport height tailored per platform & true video orientation:
+                // Instagram Reels & TikTok & vertical Facebook Reels get a generous tall stage
+                // so controls & video are NEVER squashed or cropped on phone screens!
+                val isPortraitContent = when {
+                    detectedRatio != null -> detectedRatio!! < 0.92f
+                    video.platform == Platform.INSTAGRAM -> true
+                    video.platform == Platform.TIKTOK -> true
+                    else -> video.isVertical
+                }
+                val isSquareContent = detectedRatio != null && detectedRatio!! in 0.92f..1.18f
+
+                val stageModifier = when {
+                    video.platform == Platform.INSTAGRAM -> {
+                        val h = (adaptive.screenHeightDp * 0.66f).coerceIn(430f, 600f).dp
+                        Modifier.fillMaxWidth().height(h)
+                    }
+                    isPortraitContent -> {
+                        val h = (adaptive.screenHeightDp * 0.62f).coerceIn(390f, 560f).dp
+                        Modifier.fillMaxWidth().height(h)
+                    }
+                    isSquareContent -> {
+                        Modifier.fillMaxWidth().aspectRatio(1f).heightIn(max = 460.dp)
+                    }
+                    video.platform == Platform.FACEBOOK && engine != ActiveEngine.EXOPLAYER -> {
+                        // Facebook video plugin needs comfortable height to avoid clipping bottom scrubber
+                        val h = (adaptive.screenHeightDp * 0.44f).coerceIn(280f, 420f).dp
+                        Modifier.fillMaxWidth().height(h)
+                    }
+                    else -> {
+                        Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                    }
                 }
 
                 LazyColumn(
-                    contentPadding = PaddingValues(14.dp),
+                    contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    item {
-                        PlayerMetaSummary(
-                            video = video,
-                            isFavorite = isFavorite,
-                            isDownloaded = isDownloaded,
-                            badgeStyle = preferences.badgeStyle,
-                            onToggleFavorite = onToggleFavorite,
-                            onDownload = onDownload,
-                            onPlayNextRandom = onPlayNextRandom,
-                            onShare = onShare,
-                            onOpenExternal = onOpenExternal
-                        )
+                    item(key = "video_stage_phone") {
+                        Box(
+                            modifier = stageModifier.background(Color.Black)
+                        ) {
+                            VideoStage(
+                                video = video,
+                                isResolvingStream = isResolvingStream,
+                                engine = engine,
+                                reloadNonce = reloadNonce,
+                                autoplay = preferences.autoplayEnabled,
+                                isFullscreen = false,
+                                onToggleFullscreen = { isFullscreen = true },
+                                onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
+                                onPlayNext = onPlayNextRandom,
+                                onCapturedMediaUrl = onCapturedMediaUrl,
+                                onVideoRatioDetected = { detectedRatio = it },
+                                screenWidthDp = adaptive.screenWidthDp,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
-                    item {
-                        HorizontalDivider(color = ext.cardBorder)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Más videos virales recomendados",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                    item(key = "meta_phone") {
+                        Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                            PlayerMetaSummary(
+                                video = video,
+                                isFavorite = isFavorite,
+                                isDownloaded = isDownloaded,
+                                badgeStyle = preferences.badgeStyle,
+                                onToggleFavorite = onToggleFavorite,
+                                onDownload = onDownload,
+                                onPlayNextRandom = onPlayNextRandom,
+                                onShare = onShare,
+                                onOpenExternal = onOpenExternal
+                            )
+                        }
+                    }
+                    item(key = "related_header_phone") {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp)) {
+                            HorizontalDivider(color = ext.cardBorder)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Más videos virales recomendados",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                     items(relatedVideos.take(15), key = { it.id }) { item ->
-                        RelatedVideoRow(
-                            video = item,
-                            badgeStyle = preferences.badgeStyle,
-                            animationsEnabled = preferences.animationsEnabled,
-                            onClick = { onSelectRelated(item) }
-                        )
+                        Box(modifier = Modifier.padding(horizontal = 14.dp)) {
+                            RelatedVideoRow(
+                                video = item,
+                                badgeStyle = preferences.badgeStyle,
+                                animationsEnabled = preferences.animationsEnabled,
+                                onClick = { onSelectRelated(item) }
+                            )
+                        }
                     }
                 }
             }
@@ -414,6 +462,8 @@ private fun VideoStage(
     onEngineFallback: () -> Unit,
     onPlayNext: () -> Unit,
     onCapturedMediaUrl: (String, String) -> Unit,
+    onVideoRatioDetected: (Float) -> Unit,
+    screenWidthDp: Int,
     modifier: Modifier = Modifier
 ) {
     if (isResolvingStream) {
@@ -444,6 +494,7 @@ private fun VideoStage(
                     onToggleFullscreen = onToggleFullscreen,
                     onErrorFallback = onEngineFallback,
                     onPlayNext = onPlayNext,
+                    onVideoRatioDetected = onVideoRatioDetected,
                     modifier = modifier
                 )
             } else {
@@ -452,6 +503,7 @@ private fun VideoStage(
                     forceWebPage = false,
                     reloadNonce = reloadNonce,
                     isFullscreen = isFullscreen,
+                    screenWidthDp = screenWidthDp,
                     onExitFullscreen = onToggleFullscreen,
                     onCapturedMediaUrl = onCapturedMediaUrl,
                     modifier = modifier
@@ -464,6 +516,7 @@ private fun VideoStage(
                 forceWebPage = false,
                 reloadNonce = reloadNonce,
                 isFullscreen = isFullscreen,
+                screenWidthDp = screenWidthDp,
                 onExitFullscreen = onToggleFullscreen,
                 onCapturedMediaUrl = onCapturedMediaUrl,
                 modifier = modifier
@@ -475,6 +528,7 @@ private fun VideoStage(
                 forceWebPage = true,
                 reloadNonce = reloadNonce,
                 isFullscreen = isFullscreen,
+                screenWidthDp = screenWidthDp,
                 onExitFullscreen = onToggleFullscreen,
                 onCapturedMediaUrl = onCapturedMediaUrl,
                 modifier = modifier
@@ -492,12 +546,14 @@ private fun NativeExoPlayerBox(
     onToggleFullscreen: () -> Unit,
     onErrorFallback: () -> Unit,
     onPlayNext: () -> Unit,
+    onVideoRatioDetected: (Float) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var isPlaying by remember { mutableStateOf(autoplay) }
     var isBuffering by remember { mutableStateOf(true) }
     var isMuted by remember { mutableStateOf(false) }
+    var zoomFill by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1f) }
     var showControls by remember { mutableStateOf(true) }
 
@@ -518,6 +574,15 @@ private fun NativeExoPlayerBox(
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val ratio = (videoSize.width.toFloat() / videoSize.height.toFloat()) * videoSize.pixelWidthHeightRatio
+                    if (ratio in 0.35f..3.0f) {
+                        onVideoRatioDetected(ratio)
+                    }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -574,7 +639,10 @@ private fun NativeExoPlayerBox(
                     setBackgroundColor(AndroidColor.BLACK)
                 }
             },
-            update = { it.player = exoPlayer },
+            update = { view ->
+                view.player = exoPlayer
+                view.resizeMode = if (zoomFill) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            },
             modifier = Modifier.fillMaxSize()
         )
 
@@ -653,6 +721,14 @@ private fun NativeExoPlayerBox(
                         }
                     }
                     ActionCircleButton(
+                        icon = Icons.Rounded.AspectRatio,
+                        contentDescription = if (zoomFill) "Ajustar video" else "Llenar pantalla",
+                        onClick = { zoomFill = !zoomFill },
+                        tint = if (zoomFill) LocalZumbidoColors.current.accentSecondary else Color.White,
+                        containerColor = Color.Black.copy(alpha = 0.65f),
+                        size = 38.dp
+                    )
+                    ActionCircleButton(
                         icon = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                         contentDescription = "Silenciar",
                         onClick = {
@@ -692,6 +768,7 @@ private fun SmartEmbedWebView(
     forceWebPage: Boolean,
     reloadNonce: Int,
     isFullscreen: Boolean,
+    screenWidthDp: Int,
     onExitFullscreen: () -> Unit,
     onCapturedMediaUrl: (String, String) -> Unit,
     modifier: Modifier = Modifier
@@ -741,6 +818,38 @@ private fun SmartEmbedWebView(
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             isLoading = false
+                            // Clean dark-mode & centered framing CSS for Instagram Reels and Facebook embeds
+                            if (video.platform == Platform.INSTAGRAM) {
+                                view?.evaluateJavascript(
+                                    """
+                                    (function(){
+                                      var st = document.getElementById('zumbido-ig-css');
+                                      if (!st) {
+                                        st = document.createElement('style');
+                                        st.id = 'zumbido-ig-css';
+                                        st.innerHTML = 'html,body{background:#000!important;margin:0!important;padding:0!important;overflow-x:hidden!important;} .Embed{max-width:100%!important;width:100%!important;margin:0 auto!important;border:0!important;border-radius:0!important;background:#000!important;} .Header,.Footer,.SocialProof,.HoverCard,.Feedback{background:#0c0f18!important;color:#fff!important;border-color:#1f2433!important;} .Header a,.Header span,.Caption,.CaptionUsername,.UsernameText{color:#fff!important;} video{width:100%!important;height:auto!important;max-height:82vh!important;object-fit:contain!important;background:#000!important;}';
+                                        document.head.appendChild(st);
+                                      }
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            } else if (video.platform == Platform.FACEBOOK) {
+                                view?.evaluateJavascript(
+                                    """
+                                    (function(){
+                                      var st = document.getElementById('zumbido-fb-css');
+                                      if (!st) {
+                                        st = document.createElement('style');
+                                        st.id = 'zumbido-fb-css';
+                                        st.innerHTML = 'html,body{background:#000!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important;overflow:hidden!important;} video{width:100%!important;height:100%!important;object-fit:contain!important;background:#000!important;}';
+                                        document.head.appendChild(st);
+                                      }
+                                    })();
+                                    """.trimIndent(),
+                                    null
+                                )
+                            }
                         }
 
                         override fun shouldOverrideUrlLoading(
@@ -770,15 +879,27 @@ private fun SmartEmbedWebView(
                     isLoading = true
                     if (forceWebPage || video.embedUrl.isNullOrBlank()) {
                         webView.loadUrl(video.videoUrl)
+                    } else if (video.platform == Platform.INSTAGRAM) {
+                        // Load Instagram's official embed URL DIRECTLY (no double iframe) so the Reel
+                        // scales smoothly and never clips controls or overflows horizontally!
+                        webView.loadUrl(video.embedUrl)
+                    } else if (video.platform == Platform.FACEBOOK) {
+                        // Pass exact device width to Facebook's video plugin so it fits cleanly on screen!
+                        val pluginWidth = screenWidthDp.coerceIn(320, 720)
+                        val sizedFbUrl = if (video.embedUrl.contains("width=")) {
+                            video.embedUrl
+                        } else {
+                            "${video.embedUrl}&width=$pluginWidth"
+                        }
+                        val iframeHtml = buildResponsiveEmbedHtml(sizedFbUrl, isFacebook = true)
+                        webView.loadDataWithBaseURL("https://www.facebook.com", iframeHtml, "text/html", "UTF-8", null)
                     } else {
                         val baseOrigin = when (video.playbackSource) {
                             PlaybackSource.YOUTUBE_EMBED -> "https://www.youtube-nocookie.com"
                             PlaybackSource.TIKTOK_EMBED -> "https://www.tiktok.com"
-                            PlaybackSource.INSTAGRAM_EMBED -> "https://www.instagram.com"
-                            PlaybackSource.FACEBOOK_EMBED -> "https://www.facebook.com"
                             else -> video.platform.baseUrl
                         }
-                        val iframeHtml = buildResponsiveEmbedHtml(video.embedUrl)
+                        val iframeHtml = buildResponsiveEmbedHtml(video.embedUrl, isFacebook = false)
                         webView.loadDataWithBaseURL(baseOrigin, iframeHtml, "text/html", "UTF-8", null)
                     }
                 }
@@ -831,26 +952,30 @@ private fun SmartEmbedWebView(
     }
 }
 
-private fun buildResponsiveEmbedHtml(embedUrl: String): String = """
+private fun buildResponsiveEmbedHtml(embedUrl: String, isFacebook: Boolean = false): String = """
     <!DOCTYPE html>
     <html lang="es">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
         <style>
+            * { box-sizing: border-box; }
             html, body {
                 margin: 0; padding: 0; width: 100%; height: 100%;
                 background: #000000; overflow: hidden;
                 display: flex; align-items: center; justify-content: center;
             }
             iframe {
-                width: 100%; height: 100%; border: 0; background: #000;
+                width: 100%; height: 100%; max-width: 100vw; max-height: 100vh;
+                border: 0; background: #000; display: block;
+                ${if (isFacebook) "overflow: hidden;" else ""}
             }
         </style>
     </head>
     <body>
         <iframe
             src="$embedUrl"
+            scrolling="no"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
             allowfullscreen
             referrerpolicy="strict-origin-when-cross-origin">
