@@ -33,8 +33,10 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -59,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zumbido.app.data.UpdateCheckStatus
+import com.zumbido.app.model.HashtagTrend
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.LayoutStyle
 import com.zumbido.app.model.Platform
@@ -69,6 +72,9 @@ import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.ui.HomeUiState
 import com.zumbido.app.ui.components.ActionCircleButton
 import com.zumbido.app.ui.components.CompactGridVideoCard
+import com.zumbido.app.ui.components.HashtagChip
+import com.zumbido.app.ui.components.SectionHeader
+import com.zumbido.app.ui.components.ShimmerVideoCardPlaceholder
 import com.zumbido.app.ui.components.TrendingRankCard
 import com.zumbido.app.ui.components.ViralVideoCard
 import com.zumbido.app.ui.components.ZumbidoFilterChip
@@ -83,7 +89,9 @@ fun HomeScreen(
     homeState: HomeUiState,
     filteredVideos: List<ViralVideo>,
     topTrending: List<ViralVideo>,
+    trendingHashtags: List<HashtagTrend>,
     favoriteIds: Set<String>,
+    downloadedIds: Set<String>,
     updateStatus: UpdateCheckStatus,
     preferences: UserPreferences,
     adaptive: AdaptiveUiInfo,
@@ -98,6 +106,8 @@ fun HomeScreen(
     onCheckAppUpdate: () -> Unit,
     onQuickToggleTheme: () -> Unit,
     onOpenImportUrl: () -> Unit,
+    onOpenSearch: (Boolean) -> Unit,
+    onHashtagClick: (String) -> Unit,
     onOpenVideo: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
     onDownloadVideo: (ViralVideo) -> Unit,
@@ -108,7 +118,6 @@ fun HomeScreen(
     var regionMenuExpanded by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
 
-    // Automatic infinite scroll when user reaches the last 4 items (in addition to the manual button)
     val shouldAutoLoadMore by remember(filteredVideos.size, homeState.isLoadingMore, homeState.isRefreshing) {
         derivedStateOf {
             val total = gridState.layoutInfo.totalItemsCount
@@ -123,54 +132,129 @@ fun HomeScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Spacious Branded Top Bar (never crowded on narrow phones)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        // Ambient Gradient Branded Header
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = adaptive.horizontalPadding,
-                    end = adaptive.horizontalPadding,
-                    top = 12.dp + adaptive.verticalSafePadding,
-                    bottom = 10.dp
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(ext.ambientGlowStart, ext.ambientGlowEnd, Color.Transparent)
+                    )
                 )
         ) {
-            ZumbidoLogoBadge(
-                size = if (adaptive.isTv) 42.dp else 36.dp,
-                showWordmark = true
-            )
-            Spacer(Modifier.weight(1f))
-            ActionCircleButton(
-                icon = Icons.Rounded.SystemUpdate,
-                contentDescription = "Actualizar app",
-                onClick = onCheckAppUpdate,
-                tint = if (updateStatus is UpdateCheckStatus.Available) Color.White else MaterialTheme.colorScheme.onSurface,
-                containerColor = if (updateStatus is UpdateCheckStatus.Available) ext.accentPrimary else ext.subtleSurface,
-                size = 40.dp,
-                animationsEnabled = preferences.animationsEnabled
-            )
-            ActionCircleButton(
-                icon = Icons.Rounded.Link,
-                contentDescription = "Pegar enlace viral",
-                onClick = onOpenImportUrl,
-                size = 40.dp,
-                animationsEnabled = preferences.animationsEnabled
-            )
-            ActionCircleButton(
-                icon = if (ext.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                contentDescription = "Cambiar tema claro/oscuro",
-                onClick = onQuickToggleTheme,
-                size = 40.dp,
-                animationsEnabled = preferences.animationsEnabled
-            )
-            ActionCircleButton(
-                icon = Icons.Rounded.Refresh,
-                contentDescription = "Recargar videos",
-                onClick = onRefresh,
-                size = 40.dp,
-                animationsEnabled = preferences.animationsEnabled
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = adaptive.horizontalPadding,
+                        end = adaptive.horizontalPadding,
+                        top = 12.dp + adaptive.verticalSafePadding,
+                        bottom = 8.dp
+                    )
+            ) {
+                ZumbidoLogoBadge(
+                    size = if (adaptive.isTv) 42.dp else 38.dp,
+                    showWordmark = true,
+                    showTagline = true
+                )
+                Spacer(Modifier.weight(1f))
+                ActionCircleButton(
+                    icon = Icons.Rounded.SystemUpdate,
+                    contentDescription = "Actualizar app",
+                    onClick = onCheckAppUpdate,
+                    tint = if (updateStatus is UpdateCheckStatus.Available) Color.White else MaterialTheme.colorScheme.onSurface,
+                    containerColor = if (updateStatus is UpdateCheckStatus.Available) ext.accentPrimary else ext.subtleSurface,
+                    size = 38.dp,
+                    animationsEnabled = preferences.animationsEnabled
+                )
+                ActionCircleButton(
+                    icon = Icons.Rounded.Link,
+                    contentDescription = "Pegar enlace viral",
+                    onClick = onOpenImportUrl,
+                    size = 38.dp,
+                    animationsEnabled = preferences.animationsEnabled
+                )
+                ActionCircleButton(
+                    icon = if (ext.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = "Cambiar tema claro/oscuro",
+                    onClick = onQuickToggleTheme,
+                    size = 38.dp,
+                    animationsEnabled = preferences.animationsEnabled
+                )
+                ActionCircleButton(
+                    icon = Icons.Rounded.Refresh,
+                    contentDescription = "Recargar videos",
+                    onClick = onRefresh,
+                    size = 38.dp,
+                    animationsEnabled = preferences.animationsEnabled
+                )
+            }
+
+            // Quick Search & #Hashtag Pill Trigger
+            val searchPillShape = RoundedCornerShape(99.dp)
+            Surface(
+                shape = searchPillShape,
+                color = ext.cardElevated.copy(alpha = 0.92f),
+                border = BorderStroke(1.dp, ext.cardBorderHighlight.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = adaptive.horizontalPadding, vertical = 2.dp)
+                    .clip(searchPillShape)
+                    .tvFocusRing(shape = searchPillShape, animationsEnabled = preferences.animationsEnabled)
+                    .clickable { onOpenSearch(false) }
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = ext.accentPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Text(
+                        text = "Buscar videos, creadores o #hashtags...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = ext.accentSecondary.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, ext.accentSecondary.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable { onOpenSearch(true) }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tag,
+                                contentDescription = "Buscar por hashtag",
+                                tint = ext.accentSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(2.dp))
+                            Text(
+                                text = "Hashtags",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = ext.accentSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
         }
 
         if (updateStatus is UpdateCheckStatus.Available) {
@@ -222,7 +306,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(
                 start = adaptive.horizontalPadding,
                 end = adaptive.horizontalPadding,
-                top = 8.dp,
+                top = 6.dp,
                 bottom = 32.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -238,11 +322,10 @@ fun HomeScreen(
                 ) {
                     val actionShape = RoundedCornerShape(14.dp)
 
-                    // Region Dropdown Button
                     Box(modifier = Modifier.weight(0.95f)) {
                         Surface(
                             shape = actionShape,
-                            color = ext.subtleSurface,
+                            color = ext.cardElevated,
                             border = BorderStroke(1.dp, ext.cardBorder),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -292,12 +375,11 @@ fun HomeScreen(
                         }
                     }
 
-                    // Ruleta Viral CTA
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
-                            .weight(1.15f)
+                            .weight(1.18f)
                             .height(46.dp)
                             .clip(actionShape)
                             .background(
@@ -323,13 +405,12 @@ fun HomeScreen(
                         )
                     }
 
-                    // Mezclar Aleatorio CTA
                     Surface(
                         shape = actionShape,
-                        color = ext.subtleSurface,
+                        color = ext.cardElevated,
                         border = BorderStroke(1.dp, ext.cardBorder),
                         modifier = Modifier
-                            .weight(0.9f)
+                            .weight(0.87f)
                             .height(46.dp)
                             .clip(actionShape)
                             .tvFocusRing(shape = actionShape, animationsEnabled = preferences.animationsEnabled)
@@ -358,23 +439,41 @@ fun HomeScreen(
                 }
             }
 
+            // Live Trending #Hashtags Strip (cross-platform!)
+            if (trendingHashtags.isNotEmpty() && homeState.selectedPlatform == null && homeState.selectedCategory == VideoCategory.ALL) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "trending_hashtags_strip") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(
+                            title = "#Hashtags en tendencia",
+                            icon = Icons.Rounded.Tag,
+                            tint = ext.accentSecondary,
+                            trailingText = "4 redes"
+                        )
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(trendingHashtags.take(14), key = { "ht_${it.tag}" }) { trend ->
+                                HashtagChip(
+                                    tag = trend.tag,
+                                    count = trend.count,
+                                    platforms = trend.platforms,
+                                    animationsEnabled = preferences.animationsEnabled,
+                                    onClick = { onHashtagClick(trend.tag) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Top 10 Virales del Momento Carousel
             if (topTrending.isNotEmpty() && homeState.selectedPlatform == null && homeState.selectedCategory == VideoCategory.ALL) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "top_trending_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.LocalFireDepartment,
-                                contentDescription = null,
-                                tint = ext.accentPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Top Virales del Momento",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
-                            )
-                        }
+                        SectionHeader(
+                            title = "Top Virales del Momento",
+                            icon = Icons.Rounded.LocalFireDepartment,
+                            tint = ext.accentPrimary,
+                            trailingText = "Top ${topTrending.size}"
+                        )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(topTrending, key = { _, v -> "top_${v.id}" }) { idx, video ->
                                 TrendingRankCard(
@@ -390,10 +489,10 @@ fun HomeScreen(
                 }
             }
 
-            // Clearly Separated Filter Rows (Platforms, Categories, Sort)
+            // Clearly Separated Filter Rows
             item(span = { GridItemSpan(maxLineSpan) }, key = "platform_filters") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item {
                             val totalCount = homeState.allVideos.size
                             ZumbidoFilterChip(
@@ -418,7 +517,7 @@ fun HomeScreen(
                         }
                     }
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(VideoCategory.visibleEntries) { cat ->
                             ZumbidoFilterChip(
                                 label = "${cat.emoji} ${cat.displayName}",
@@ -430,7 +529,7 @@ fun HomeScreen(
                         }
                     }
 
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(SortMode.entries) { mode ->
                             val prefix = when (mode) {
                                 SortMode.RANDOM -> "🎲 "
@@ -451,23 +550,10 @@ fun HomeScreen(
                 }
             }
 
-            // Loading / Empty / Content
+            // Shimmer Loading / Empty / Content
             if ((homeState.isLoading || homeState.isRefreshing) && filteredVideos.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 48.dp)
-                    ) {
-                        CircularProgressIndicator(color = ext.accentPrimary)
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "Cargando videos reales de las 4 redes...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                items(count = if (columns == 1) 3 else 4, key = { "shimmer_$it" }) {
+                    ShimmerVideoCardPlaceholder()
                 }
             } else if (filteredVideos.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "empty") {
@@ -518,6 +604,8 @@ fun HomeScreen(
                     if (preferences.layoutStyle == LayoutStyle.COMPACT_GRID) {
                         CompactGridVideoCard(
                             video = video,
+                            isFavorite = favoriteIds.contains(video.id),
+                            isDownloaded = downloadedIds.contains(video.id),
                             badgeStyle = preferences.badgeStyle,
                             showViralScore = preferences.showViralScore,
                             animationsEnabled = preferences.animationsEnabled,
@@ -527,6 +615,7 @@ fun HomeScreen(
                         ViralVideoCard(
                             video = video,
                             isFavorite = favoriteIds.contains(video.id),
+                            isDownloaded = downloadedIds.contains(video.id),
                             badgeStyle = preferences.badgeStyle,
                             showViralScore = preferences.showViralScore,
                             compactMetrics = preferences.compactMetrics,
@@ -534,12 +623,13 @@ fun HomeScreen(
                             onClick = { onOpenVideo(video) },
                             onToggleFavorite = { onToggleFavorite(video) },
                             onDownload = { onDownloadVideo(video) },
-                            onShare = { onShareVideo(video) }
+                            onShare = { onShareVideo(video) },
+                            onHashtagClick = onHashtagClick
                         )
                     }
                 }
 
-                // Prominent Endless "Cargar más videos" Button (touch & TV D-Pad ready)
+                // Prominent Endless "Cargar más videos" Button
                 item(span = { GridItemSpan(maxLineSpan) }, key = "load_more_home") {
                     val btnShape = RoundedCornerShape(16.dp)
                     Surface(

@@ -55,7 +55,7 @@ class RemoteFeedSource(
         val raw = runCatching {
             val req = Request.Builder()
                 .url("$REMOTE_FEED_URL?t=${System.currentTimeMillis() / 60_000L}")
-                .header("User-Agent", "Zumbido-Android/1.7")
+                .header("User-Agent", "Zumbido-Android/1.8")
                 .header("Cache-Control", "no-cache")
                 .build()
             client.newCall(req).execute().use { resp ->

@@ -57,9 +57,13 @@ import com.zumbido.app.model.CardCornerStyle
 import com.zumbido.app.model.FontScaleOption
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.LayoutStyle
+import com.zumbido.app.model.Platform
 import com.zumbido.app.model.SortMode
 import com.zumbido.app.model.ThemeMode
 import com.zumbido.app.model.UserPreferences
+import com.zumbido.app.ui.components.PlatformAvatar
+import com.zumbido.app.ui.components.PlatformBadge
+import com.zumbido.app.ui.components.ViralScorePill
 import com.zumbido.app.ui.components.ZumbidoFilterChip
 import com.zumbido.app.ui.components.ZumbidoLogoBadge
 import com.zumbido.app.ui.theme.AdaptiveUiInfo
@@ -118,6 +122,44 @@ fun SettingsScreen(
         // 1. Apariencia y Tema
         item {
             SettingsCard(title = "Tema y Colores", icon = Icons.Rounded.Palette) {
+                // Live Mini Appearance Preview
+                Surface(
+                    shape = RoundedCornerShape(ext.cardCornerDp),
+                    color = ext.subtleSurface,
+                    border = BorderStroke(1.dp, ext.cardBorderHighlight.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            PlatformBadge(platform = Platform.TIKTOK, badgeStyle = preferences.badgeStyle, compact = true)
+                            if (preferences.showViralScore) {
+                                ViralScorePill(score = 96)
+                            }
+                        }
+                        Spacer(Modifier.height(9.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            PlatformAvatar(creatorName = "Zumbido", platform = Platform.TIKTOK, size = 26.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Vista previa de tu estilo viral",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${preferences.themeMode.displayName} · ${preferences.accentPalette.displayName}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ext.accentPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
                 Text("Modo de pantalla", style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -441,8 +483,16 @@ private fun SettingsCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = ext.accentPrimary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(ext.accentPrimary.copy(alpha = 0.16f))
+                ) {
+                    Icon(icon, null, tint = ext.accentPrimary, modifier = Modifier.size(17.dp))
+                }
+                Spacer(Modifier.width(9.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)

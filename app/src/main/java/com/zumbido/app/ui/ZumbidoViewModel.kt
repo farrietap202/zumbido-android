@@ -10,12 +10,16 @@ import com.zumbido.app.data.UpdateCheckStatus
 import com.zumbido.app.data.UpdateReleaseInfo
 import com.zumbido.app.model.DownloadedVideo
 import com.zumbido.app.model.DurationFilter
+import com.zumbido.app.model.HashtagTrend
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.Platform
+import com.zumbido.app.model.SearchMode
+import com.zumbido.app.model.SearchSuggestion
 import com.zumbido.app.model.SortMode
 import com.zumbido.app.model.UserPreferences
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.util.Formatters
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +47,7 @@ data class HomeUiState(
 
 data class SearchUiState(
     val query: String = "",
+    val searchMode: SearchMode = SearchMode.ALL,
     val selectedPlatform: Platform? = null,
     val selectedCategory: VideoCategory = VideoCategory.ALL,
     val durationFilter: DurationFilter = DurationFilter.ANY,
@@ -109,6 +114,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
     val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
 
     private var searchDebounceJob: Job? = null
+    private var searchRequestId: Long = 0L
     private var sleepTimerJob: Job? = null
 
     val filteredHomeVideos: StateFlow<List<ViralVideo>> = _homeState
@@ -131,6 +137,30 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val trendingHashtags: StateFlow<List<HashtagTrend>> = combine(
+        _homeState,
+        _searchState
+    ) { home, search ->
+        val pool = (search.remoteResults + home.allVideos).distinctBy { it.id }
+        SearchEngine.extractTrendingHashtags(pool, limit = 24)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val autocompleteSuggestions: StateFlow<List<SearchSuggestion>> = combine(
+        _searchState,
+        _homeState
+    ) { search, home ->
+        if (search.query.isBlank()) emptyList()
+        else {
+            val pool = (search.remoteResults + home.allVideos).distinctBy { it.id }
+            SearchEngine.buildAutocompleteSuggestions(
+                videos = pool,
+                rawQuery = search.query,
+                mode = search.searchMode,
+                limit = 8
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val searchResults: StateFlow<List<ViralVideo>> = combine(
         _searchState,
         _homeState
@@ -146,6 +176,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         SearchEngine.filterAndRank(
             videos = pool.values.toList(),
             query = search.query,
+            searchMode = search.searchMode,
             platform = search.selectedPlatform,
             category = search.selectedCategory,
             durationFilter = search.durationFilter,
@@ -273,7 +304,13 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectPlatform(platform: Platform?) {
         _homeState.update { it.copy(selectedPlatform = platform) }
-        val matching = filteredHomeVideos.value.size
+        val st = _homeState.value
+        val matching = st.allVideos.count { v ->
+            (platform == null || v.platform == platform) &&
+                (st.selectedCategory == VideoCategory.ALL ||
+                    st.selectedCategory == VideoCategory.SHORTS_REELS ||
+                    v.category == st.selectedCategory)
+        }
         if (matching < 25) {
             loadMoreHomeVideos()
         }
@@ -390,6 +427,16 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun deleteDownloadedVideo(item: DownloadedVideo, deleteMediaFile: Boolean = true) {
+        viewModelScope.launch {
+            val fileDeleted = settingsRepo.deleteDownloadedVideo(item, deleteMediaFile)
+            showToast(
+                if (fileDeleted) "Video eliminado de Zumbido y de tu Galería"
+                else "Eliminado de la lista de descargas"
+            )
+        }
+    }
+
     fun closePlayer() {
         playbackResolveJob?.cancel()
         _isResolvingPlayback.value = false
@@ -420,36 +467,90 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         searchDebounceJob?.cancel()
         val trimmed = query.trim()
         if (trimmed.length < 2) {
-            _searchState.update { it.copy(remoteResults = emptyList(), isSearchingRemote = false) }
+            searchRequestId++
+            _searchState.update { it.copy(remoteResults = emptyList(), isSearchingRemote = false, searchPage = 0) }
             return
         }
+        val mode = _searchState.value.searchMode
         searchDebounceJob = viewModelScope.launch {
-            delay(320L)
-            executeLiveSearch(trimmed)
+            delay(280L)
+            executeLiveSearch(trimmed, mode)
         }
     }
 
-    fun submitSearch(query: String = _searchState.value.query) {
+    fun submitSearch(
+        query: String = _searchState.value.query,
+        overrideMode: SearchMode? = null
+    ) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
-        _searchState.update { it.copy(query = trimmed) }
+        val nextMode = overrideMode ?: _searchState.value.searchMode
+        val displayQuery = if (nextMode == SearchMode.HASHTAG) {
+            Formatters.normalizeTagSlug(trimmed).ifBlank { trimmed.removePrefix("#") }
+        } else trimmed
+        _searchState.update { it.copy(query = displayQuery, searchMode = nextMode) }
         searchDebounceJob?.cancel()
-        viewModelScope.launch {
-            settingsRepo.addSearchQuery(trimmed)
-            executeLiveSearch(trimmed)
+        searchDebounceJob = viewModelScope.launch {
+            val historyLabel = if (nextMode == SearchMode.HASHTAG && !displayQuery.startsWith("#")) {
+                "#$displayQuery"
+            } else displayQuery
+            settingsRepo.addSearchQuery(historyLabel)
+            executeLiveSearch(displayQuery, nextMode)
         }
     }
 
-    private suspend fun executeLiveSearch(query: String) {
+    fun searchByHashtag(rawTag: String) {
+        val slug = Formatters.normalizeTagSlug(rawTag)
+        if (slug.length < 2) return
+        _searchState.update {
+            it.copy(
+                query = slug,
+                searchMode = SearchMode.HASHTAG,
+                selectedPlatform = null,
+                selectedCategory = VideoCategory.ALL,
+                durationFilter = DurationFilter.ANY
+            )
+        }
+        searchDebounceJob?.cancel()
+        searchDebounceJob = viewModelScope.launch {
+            settingsRepo.addSearchQuery("#$slug")
+            executeLiveSearch(slug, SearchMode.HASHTAG)
+        }
+    }
+
+    fun setSearchMode(mode: SearchMode) {
+        _searchState.update { it.copy(searchMode = mode) }
+        val q = _searchState.value.query.trim()
+        if (q.length >= 2) {
+            searchDebounceJob?.cancel()
+            searchDebounceJob = viewModelScope.launch { executeLiveSearch(q, mode) }
+        }
+    }
+
+    fun clearSearchFilters() {
+        _searchState.update {
+            it.copy(
+                selectedPlatform = null,
+                selectedCategory = VideoCategory.ALL,
+                durationFilter = DurationFilter.ANY,
+                sortMode = SortMode.MOST_VIRAL
+            )
+        }
+    }
+
+    private suspend fun executeLiveSearch(query: String, mode: SearchMode) {
+        val reqId = ++searchRequestId
         _searchState.update { it.copy(isSearchingRemote = true, searchPage = 0) }
         val remote = runCatching {
             viralRepo.searchLiveAcrossPlatforms(
                 query = query,
                 region = preferences.value.region,
                 platformFilter = _searchState.value.selectedPlatform,
+                searchMode = mode,
                 page = 0
             )
         }.getOrDefault(emptyList())
+        if (reqId != searchRequestId) return
         _searchState.update {
             it.copy(remoteResults = remote, isSearchingRemote = false, searchPage = 1)
         }
@@ -466,6 +567,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
             loadMoreHomeVideos()
             return
         }
+        val reqId = searchRequestId
         viewModelScope.launch {
             _searchState.update { it.copy(isLoadingMore = true) }
             val extra = runCatching {
@@ -473,10 +575,12 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
                     query = q,
                     region = preferences.value.region,
                     platformFilter = st.selectedPlatform,
+                    searchMode = st.searchMode,
                     page = st.searchPage
                 )
             }.getOrDefault(emptyList())
-            val prevSize = st.remoteResults.size
+            if (reqId != searchRequestId) return@launch
+            val prevSize = _searchState.value.remoteResults.size
             _searchState.update { curr ->
                 curr.copy(
                     remoteResults = (curr.remoteResults + extra).distinctBy { it.id },
@@ -494,7 +598,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         val q = _searchState.value.query.trim()
         if (q.length >= 2) {
             searchDebounceJob?.cancel()
-            searchDebounceJob = viewModelScope.launch { executeLiveSearch(q) }
+            searchDebounceJob = viewModelScope.launch { executeLiveSearch(q, _searchState.value.searchMode) }
         }
     }
 

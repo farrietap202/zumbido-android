@@ -89,6 +89,29 @@ enum class SortMode(val displayName: String) {
 
 @Immutable
 @Serializable
+enum class SearchMode(val displayName: String, val prefix: String) {
+    ALL("Todo", ""),
+    HASHTAG("# Hashtags", "#"),
+    CREATOR("Creadores", "@")
+}
+
+@Immutable
+data class HashtagTrend(
+    val tag: String,
+    val count: Int,
+    val platforms: Set<Platform>
+)
+
+@Immutable
+data class SearchSuggestion(
+    val text: String,
+    val mode: SearchMode,
+    val subtitle: String = "",
+    val count: Int = 0
+)
+
+@Immutable
+@Serializable
 enum class DurationFilter(val displayName: String) {
     ANY("Cualquier duración"),
     SHORT("Cortos (<1m)"),

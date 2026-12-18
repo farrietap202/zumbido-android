@@ -5,6 +5,7 @@ import com.zumbido.app.model.Platform
 import com.zumbido.app.model.PlaybackSource
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.util.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -92,6 +93,7 @@ class DirectUrlParser(private val client: OkHttpClient) {
             comments = 980L,
             durationSeconds = if (isShort) 45 else 180,
             publishedLabel = "Enlace directo",
+            tags = Formatters.extractHashtags(title, maxCount = 8) + listOf("YouTube"),
             isVertical = isShort,
             viralScore = 90
         )
@@ -140,7 +142,7 @@ class DirectUrlParser(private val client: OkHttpClient) {
         }
 
         val embed = if (videoId.all { it.isDigit() }) {
-            "https://www.tiktok.com/embed/v2/$videoId?lang=es"
+            "https://www.tiktok.com/player/v1/$videoId?autoplay=1&music_info=1&description=1"
         } else {
             url
         }
@@ -152,7 +154,7 @@ class DirectUrlParser(private val client: OkHttpClient) {
             creatorName = author,
             creatorHandle = handle,
             platform = Platform.TIKTOK,
-            category = VideoCategory.SHORTS_REELS,
+            category = Formatters.classifyCategory(title, author, durationSeconds = duration, platform = Platform.TIKTOK),
             region = HispanicRegion.ALL_HISPANIC,
             thumbnailUrl = thumb,
             videoUrl = url,
@@ -164,6 +166,7 @@ class DirectUrlParser(private val client: OkHttpClient) {
             comments = comments,
             durationSeconds = duration,
             publishedLabel = "Enlace directo",
+            tags = Formatters.extractHashtags(title, maxCount = 8) + listOf("TikTok"),
             isVertical = true,
             viralScore = 92
         )
@@ -177,52 +180,146 @@ class DirectUrlParser(private val client: OkHttpClient) {
         } else {
             url
         }
+        var title = "Reel viral de Instagram"
+        var author = "Instagram Reels"
+        var handle = "@instagram"
+        var thumb = ""
+        var views = 180_000L
+        var likes = 21_000L
+        var comments = 850L
+        var extractedTags: List<String> = emptyList()
+
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "curl/8.4.0")
+                .header("Accept-Language", "es-ES,es;q=0.9")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val html = resp.body?.string().orEmpty()
+                val rawDesc = Regex("""property="og:description"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
+                    ?.replace("&amp;", "&")?.replace("&quot;", "\"")?.replace("&#039;", "'")
+                val rawImg = Regex("""property="og:image"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
+                    ?.replace("&amp;", "&")
+                if (!rawImg.isNullOrBlank()) thumb = rawImg
+                if (!rawDesc.isNullOrBlank()) {
+                    Regex("""-\s+([A-Za-z0-9._]+)\s+on\s+""").find(rawDesc)?.groupValues?.get(1)?.let {
+                        author = it
+                        handle = "@$it"
+                    }
+                    val caption = Regex(""":\s*"(.*)"\s*\.?\s*$""").find(rawDesc)?.groupValues?.get(1)
+                        ?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+                    if (caption.isNotBlank()) {
+                        title = caption.take(125)
+                        extractedTags = Formatters.extractHashtags(caption, maxCount = 8)
+                    }
+                    val parsedLikes = Formatters.parseSpanishViewCount(
+                        Regex("""([\d.,]+\s*[KMBkmb]?)\s+likes?""", RegexOption.IGNORE_CASE).find(rawDesc)?.groupValues?.get(1)
+                    )
+                    val parsedComments = Formatters.parseSpanishViewCount(
+                        Regex("""([\d.,]+\s*[KMBkmb]?)\s+comments?""", RegexOption.IGNORE_CASE).find(rawDesc)?.groupValues?.get(1)
+                    )
+                    if (parsedLikes > 0) {
+                        likes = parsedLikes
+                        views = (likes * 10.5).toLong()
+                    }
+                    if (parsedComments > 0) comments = parsedComments
+                }
+            }
+        }
+
         return ViralVideo(
             id = "ig_${code ?: url.hashCode().toUInt()}",
-            title = "Reel viral de Instagram",
-            description = "Abierto directamente desde Instagram Reels",
-            creatorName = "Instagram Reels",
-            creatorHandle = "@instagram",
+            title = title,
+            description = "Abierto directamente desde Instagram Reels ($handle)",
+            creatorName = author,
+            creatorHandle = handle,
             platform = Platform.INSTAGRAM,
-            category = VideoCategory.SHORTS_REELS,
+            category = Formatters.classifyCategory(title, author, extractedTags, durationSeconds = 30, platform = Platform.INSTAGRAM),
             region = HispanicRegion.ALL_HISPANIC,
-            thumbnailUrl = "",
+            thumbnailUrl = thumb,
             videoUrl = url,
             embedUrl = embed,
             playbackSource = PlaybackSource.INSTAGRAM_EMBED,
-            views = 180_000L,
-            likes = 21_000L,
-            comments = 850L,
-            durationSeconds = 35,
+            views = views,
+            likes = likes,
+            comments = comments,
+            durationSeconds = 32,
             publishedLabel = "Enlace directo",
+            tags = extractedTags + listOf("Instagram", "Reels"),
             isVertical = true,
-            viralScore = 89
+            viralScore = Formatters.computeViralScore(views, likes, comments)
         )
     }
 
     private fun parseFacebook(url: String): ViralVideo {
         val encoded = URLEncoder.encode(url, "UTF-8")
         val embed = "https://www.facebook.com/plugins/video.php?href=$encoded&show_text=false&autoplay=true&t=0"
+        var title = "Video viral de Facebook"
+        var thumb = ""
+        var directMp4: String? = null
+        var views = 210_000L
+        var likes = 18_500L
+        var comments = 1_120L
+        var extractedTags: List<String> = emptyList()
+
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+                .header("Accept", "text/html,application/xhtml+xml,*/*")
+                .header("Accept-Language", "es-ES,es;q=0.9")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
+                .header("Sec-Fetch-Dest", "document")
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val html = resp.body?.string().orEmpty()
+                val hd = Regex(""""playable_url_quality_hd":"(https?:\\?/\\?/[^"]+)"""").find(html)?.groupValues?.get(1)
+                val sd = Regex(""""playable_url":"(https?:\\?/\\?/[^"]+)"""").find(html)?.groupValues?.get(1)
+                directMp4 = (hd ?: sd)?.replace("\\/", "/")?.replace("\\u0025", "%")?.replace("\\u0026", "&")?.replace("&amp;", "&")
+                    ?.takeIf { it.startsWith("https://") }
+                val ogTitle = Regex("""property="og:title"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
+                    ?.replace("&amp;", "&")?.replace("&quot;", "\"")?.replace("&#039;", "'")
+                if (!ogTitle.isNullOrBlank()) {
+                    title = ogTitle.take(125)
+                    extractedTags = Formatters.extractHashtags(ogTitle, maxCount = 8)
+                }
+                val ogImg = Regex("""property="og:image"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
+                    ?.replace("&amp;", "&")
+                if (!ogImg.isNullOrBlank()) thumb = ogImg
+                Regex(""""(?:play_count|video_view_count)":(\d+)""").find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { views = it }
+                Regex(""""reaction_count":(?:\{"count":)?(\d+)""").find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { likes = it }
+                Regex(""""(?:comment_count|total_comment_count)":(?:\{"count":)?(\d+)""").find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { comments = it }
+            }
+        }
+
+        val fbVidId = Regex("""/videos/(?:[^/"\s]+/)?(\d{10,20})""").find(url)?.groupValues?.get(1)
+            ?: Regex("""/reel/(\d{10,20})""").find(url)?.groupValues?.get(1)
         return ViralVideo(
-            id = "fb_${url.hashCode().toUInt()}",
-            title = "Video viral de Facebook",
+            id = "fb_${fbVidId ?: url.hashCode().toUInt()}",
+            title = title,
             description = "Abierto directamente desde Facebook Watch / Reels",
             creatorName = "Facebook Watch",
             creatorHandle = "@facebook",
             platform = Platform.FACEBOOK,
-            category = VideoCategory.SHORTS_REELS,
+            category = Formatters.classifyCategory(title, tags = extractedTags, durationSeconds = 60, platform = Platform.FACEBOOK),
             region = HispanicRegion.ALL_HISPANIC,
-            thumbnailUrl = "",
+            thumbnailUrl = thumb,
             videoUrl = url,
+            directStreamUrl = directMp4,
             embedUrl = embed,
-            playbackSource = PlaybackSource.FACEBOOK_EMBED,
-            views = 210_000L,
-            likes = 18_500L,
-            comments = 1_120L,
+            playbackSource = if (directMp4 != null) PlaybackSource.DIRECT_MP4 else PlaybackSource.FACEBOOK_EMBED,
+            views = views,
+            likes = likes,
+            comments = comments,
             durationSeconds = 60,
             publishedLabel = "Enlace directo",
+            tags = extractedTags + listOf("Facebook", "Facebook Watch"),
             isVertical = url.contains("/reel/", ignoreCase = true),
-            viralScore = 88
+            viralScore = Formatters.computeViralScore(views, likes, comments)
         )
     }
 }

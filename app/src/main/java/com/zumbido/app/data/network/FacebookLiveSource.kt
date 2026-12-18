@@ -95,6 +95,21 @@ class FacebookLiveSource(private val client: OkHttpClient) {
         interleaveUnique(batches, maxTotal)
     }
 
+    suspend fun searchByHashtag(rawTag: String, maxTotal: Int = 36): List<ViralVideo> {
+        val slug = Formatters.normalizeTagSlug(rawTag)
+        if (slug.length < 2) return emptyList()
+        val stem = Formatters.stemSpanishToken(slug)
+        val fetched = searchLiveVideos(slug, maxTotal = maxTotal + 12)
+        val matched = fetched.filter { v ->
+            val tagSlugs = (Formatters.extractHashtags(v.title, maxCount = 12) + v.tags)
+                .map { Formatters.normalizeTagSlug(it) }
+            val textNorm = Formatters.normalizeForSearch("${v.title} ${v.creatorName}")
+            tagSlugs.any { it == slug || it.contains(slug) || Formatters.stemSpanishToken(it) == stem } ||
+                textNorm.contains(slug) || textNorm.contains(stem)
+        }
+        return if (matched.isNotEmpty()) matched.take(maxTotal) else emptyList()
+    }
+
     private fun interleaveUnique(batches: List<List<ViralVideo>>, maxTotal: Int): List<ViralVideo> {
         val unique = LinkedHashMap<String, ViralVideo>()
         val maxBatch = batches.maxOfOrNull { it.size } ?: 0
@@ -212,6 +227,9 @@ class FacebookLiveSource(private val client: OkHttpClient) {
                 spec.defaultCategory
             }
 
+            val extractedTags = Formatters.extractHashtags(rawTitle, maxCount = 8)
+            val allTags = (extractedTags + listOf("Facebook", "Facebook Watch", spec.displayName, spec.region.displayName, category.displayName) + spec.keywords).distinct()
+
             out[key] = ViralVideo(
                 id = key,
                 title = cleanTitle,
@@ -232,7 +250,7 @@ class FacebookLiveSource(private val client: OkHttpClient) {
                 shares = (likes * 0.18).toLong(),
                 durationSeconds = durationSec,
                 publishedLabel = "En vivo · Facebook",
-                tags = listOf("Facebook", "Facebook Watch", spec.displayName, spec.region.displayName, category.displayName) + spec.keywords,
+                tags = allTags,
                 isVertical = isVertical,
                 viralScore = Formatters.computeViralScore(views, likes, comments)
             )

@@ -43,34 +43,28 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
 
     suspend fun fetchTrending(region: HispanicRegion, maxItems: Int = 22): List<ViralVideo> =
         withContext(Dispatchers.IO) {
-            val regionCode = region.countryCode
-            val payload = JSONObject().apply {
-                put("context", buildContextJson(regionCode))
-                put("browseId", "FEtrending")
-            }
-            val body = postInnerTube("https://www.youtube.com/youtubei/v1/browse?prettyPrint=false", payload)
-            val parsed = if (body != null) {
-                extractVideosFromJson(
-                    root = body,
-                    targetPlatform = Platform.YOUTUBE,
-                    region = region,
-                    maxItems = maxItems
-                )
-            } else {
-                emptyList()
-            }
-            if (parsed.size >= 6) {
-                parsed
-            } else {
-                // Fallback to live Spanish trending search if FEtrending structure varies
-                searchSpanishVideos(
-                    query = "videos virales tendencia español 2025 2026",
-                    region = region,
-                    targetPlatform = Platform.YOUTUBE,
-                    maxItems = maxItems
-                )
-            }
+            searchSpanishVideos(
+                query = "humor comedia memes trends virales shorts español",
+                region = region,
+                targetPlatform = Platform.YOUTUBE,
+                maxItems = maxItems
+            )
         }
+
+    suspend fun searchByHashtagPaged(
+        rawTag: String,
+        region: HispanicRegion,
+        maxItems: Int = 30
+    ): YouTubeSearchPage {
+        val slug = Formatters.normalizeTagSlug(rawTag)
+        if (slug.length < 2) return YouTubeSearchPage(emptyList(), null)
+        return searchSpanishVideosPaged(
+            query = "#$slug español",
+            region = region,
+            targetPlatform = Platform.YOUTUBE,
+            maxItems = maxItems
+        )
+    }
 
     suspend fun searchSpanishVideos(
         query: String,
@@ -268,17 +262,13 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
             platform = targetPlatform
         )
 
-        val prefix = when (targetPlatform) {
-            Platform.YOUTUBE -> "yt"
-            Platform.TIKTOK -> "tt_yt"
-            Platform.INSTAGRAM -> "ig_yt"
-            Platform.FACEBOOK -> "fb_yt"
-        }
+        val snippet = readSnippet(obj)
+        val combinedTags = (extractHashtags("$title $snippet") + listOf(targetPlatform.displayName, category.displayName, region.displayName)).distinct()
 
         return ViralVideo(
-            id = "${prefix}_$videoId",
+            id = "yt_$videoId",
             title = cleanPlatformTitle(title),
-            description = readSnippet(obj),
+            description = snippet,
             creatorName = author,
             creatorHandle = "@${author.lowercase().replace(Regex("[^a-z0-9]"), "").take(18).ifBlank { "viral" }}",
             platform = targetPlatform,
@@ -294,8 +284,8 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
             shares = (likes * 0.14).toLong(),
             durationSeconds = durationSec,
             publishedLabel = published,
-            tags = extractHashtags(title) + listOf(targetPlatform.displayName, category.displayName, region.displayName),
-            isVertical = isShort || targetPlatform == Platform.TIKTOK || targetPlatform == Platform.INSTAGRAM,
+            tags = combinedTags,
+            isVertical = isShort,
             viralScore = Formatters.computeViralScore(views, likes, comments)
         )
     }
@@ -392,8 +382,8 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         return readText(first.optJSONObject("snippetText")).trim()
     }
 
-    private fun extractHashtags(title: String): List<String> {
-        return Regex("""#([A-Za-zÀ-ÿ0-9_]+)""").findAll(title).map { it.groupValues[1] }.take(5).toList()
+    private fun extractHashtags(text: String): List<String> {
+        return Formatters.extractHashtags(text, maxCount = 8)
     }
 
     private fun cleanPlatformTitle(title: String): String {

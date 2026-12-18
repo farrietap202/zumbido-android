@@ -93,9 +93,88 @@ object Formatters {
     fun normalizeForSearch(input: String): String {
         val decomposed = Normalizer.normalize(input.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-            .replace(Regex("[^a-z0-9@#\\s]"), " ")
+            .replace(Regex("[^a-z0-9\\s]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
+    }
+
+    fun normalizeTagSlug(input: String): String {
+        val decomposed = Normalizer.normalize(input.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace("#", "")
+            .replace("@", "")
+            .replace(Regex("[^a-z0-9_]"), "")
+            .trim()
+    }
+
+    fun stemSpanishToken(token: String): String {
+        val t = token.trim().lowercase(Locale.ROOT)
+        if (t.length <= 3) return t
+        return when {
+            t.length >= 6 && t.endsWith("iones") -> t.dropLast(5) + "ion"
+            t.length >= 6 && t.endsWith("ces") -> t.dropLast(3) + "z"
+            t.length >= 5 && t.endsWith("es") && (
+                t.endsWith("les") || t.endsWith("nes") || t.endsWith("res") || t.endsWith("ses")
+                ) -> t.dropLast(2)
+            t.length >= 4 && t.endsWith("s") && !t.endsWith("ss") -> t.dropLast(1)
+            else -> t
+        }
+    }
+
+    private val noiseTagSlugs = setOf(
+        "tiktok", "instagram", "facebook", "facebookwatch", "youtube", "reels", "reel",
+        "short", "shorts", "mx", "es", "ar", "co", "cl", "pe", "us", "latam",
+        "all_hispanic", "todohispano", "mexico", "espana", "argentina", "colombia",
+        "chile", "peru", "todos", "all", "viral", "virales", "fyp", "parati", "foryou",
+        "foryoupage", "fypage", "fy", "xyzbca", "trending", "explore", "explorepage",
+        "ad", "ads", "sponsored", "publicidad", "creadorhispano", "creadortiktok",
+        "humor_y_memes", "humorymemes", "comediaysketches", "fails_pranks", "failsybromas",
+        "trendsvirales", "podcast_reactions", "reaccionesychisme", "food_travel",
+        "comidayretos", "gaminggracioso", "trucosytech", "shorts_reels", "shortsyreels",
+        "comedy", "curiosities", "music_dance", "sports", "tendencia", "video", "videos"
+    )
+
+    fun isNoiseTag(rawTag: String): Boolean {
+        val slug = normalizeTagSlug(rawTag)
+        if (slug.length < 3 || slug.length > 28) return true
+        if (slug.all(Char::isDigit)) return true
+        return slug in noiseTagSlugs
+    }
+
+    fun extractHashtags(text: String, maxCount: Int = 8): List<String> {
+        if (text.isBlank()) return emptyList()
+        val out = LinkedHashMap<String, String>()
+        for (match in Regex("""#([A-Za-zÀ-ÿ0-9_]{2,28})""").findAll(text)) {
+            val raw = match.groupValues[1]
+            val slug = normalizeTagSlug(raw)
+            if (slug.length < 2 || slug.all(Char::isDigit)) continue
+            if (slug == "ad" || slug == "sponsored") continue
+            out.putIfAbsent(slug, raw)
+            if (out.size >= maxCount) break
+        }
+        return out.values.toList()
+    }
+
+    fun extractDisplayHashtags(
+        title: String,
+        description: String,
+        tags: List<String>,
+        creatorName: String = "",
+        limit: Int = 3
+    ): List<String> {
+        val creatorSlug = normalizeTagSlug(creatorName)
+        val out = LinkedHashMap<String, String>()
+        fun tryAdd(candidate: String) {
+            if (out.size >= limit) return
+            val clean = candidate.trim().removePrefix("#").trim()
+            val slug = normalizeTagSlug(clean)
+            if (clean.contains(" ") || isNoiseTag(clean)) return
+            if (creatorSlug.isNotBlank() && slug == creatorSlug) return
+            out.putIfAbsent(slug, clean)
+        }
+        extractHashtags("$title $description", maxCount = 10).forEach(::tryAdd)
+        tags.forEach(::tryAdd)
+        return out.values.toList()
     }
 
     fun levenshteinDistance(a: String, b: String): Int {

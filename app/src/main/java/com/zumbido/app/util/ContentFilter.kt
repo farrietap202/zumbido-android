@@ -12,7 +12,8 @@ object ContentFilter {
     private val musicBlockedTerms = listOf(
         "official video", "video oficial", "music video", "videoclip", "lyric video",
         "official audio", "audio oficial", "bzrp", "music sessions", "vevo",
-        "reggaeton", "cancion oficial", "album completo", "concierto en vivo",
+        "reggaeton", "cancion", "cancion oficial", "album completo", "concierto en vivo",
+        "fullsong", "lovesong", "songedit", "viralsong", "treandingsong", "lyrics",
         "karol g", "shakira", "bad bunny", "luis fonsi", "daddy yankee",
         "peso pluma", "feid", "quevedo", "maluma", "j balvin", "rauw alejandro",
         "enrique iglesias", "ozuna", "anuel aa", "nicki minaj", "arcangel",
@@ -29,10 +30,17 @@ object ContentFilter {
         "penal", "penalti", "estadio", "seleccion mexicana", "seleccion argentina",
         "seleccion espanola", "deporte", "deportes", "serie a", "premier league",
         "acmilan", "ac milan", "napoli", "napolimilan", "tiktokcalcio", "calcio",
-        "liga mx", "copa america", "mundial", "tenis", "beisbol", "nfl", "fifa",
+        "liga mx", "ligamx", "chivas", "chivasdelguadalajara", "cruz azul",
+        "copa america", "mundial", "tenis", "beisbol", "nfl", "fifa",
         "libertadores", "boca juniors", "river plate", "atletico de madrid",
         "el clasico", "fichajes", "balon de oro", "deportivo", "cancha"
     )
+
+    private val sponsoredBlockedTerms = listOf(
+        "turbotax", "quickbooks", "intuit", "dominos"
+    )
+
+    private val adHashtagRegex = Regex("""(^|\s)#(?:ad|sponsored|publicidad)(\s|$)""", RegexOption.IGNORE_CASE)
 
     fun isBlockedMusicOrSports(
         title: String,
@@ -43,9 +51,12 @@ object ContentFilter {
         if (category == VideoCategory.MUSIC_DANCE || category == VideoCategory.SPORTS) {
             return true
         }
-        val padded = " " + Formatters.normalizeForSearch("$title $author ${tags.joinToString(" ")}") + " "
+        val rawCombined = "$title $author ${tags.joinToString(" ")}"
+        if (adHashtagRegex.containsMatchIn(rawCombined)) return true
+        val padded = " " + Formatters.normalizeForSearch(rawCombined) + " "
         if (musicBlockedTerms.any { padded.contains(" $it ") }) return true
         if (sportsBlockedTerms.any { padded.contains(" $it ") }) return true
+        if (sponsoredBlockedTerms.any { padded.contains(" $it ") }) return true
         return false
     }
 

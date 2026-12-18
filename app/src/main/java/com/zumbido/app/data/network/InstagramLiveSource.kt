@@ -35,7 +35,9 @@ class InstagramLiveSource(private val client: OkHttpClient) {
     private val allRssUrls = listOf(
         "https://los40.com.mx/arc/outboundfeeds/rss/?outputType=xml",
         "https://los40.com/arc/outboundfeeds/rss/?outputType=xml",
-        "https://los40.com.co/arc/outboundfeeds/rss/?outputType=xml"
+        "https://los40.com.co/arc/outboundfeeds/rss/?outputType=xml",
+        "https://los40.com.ar/arc/outboundfeeds/rss/?outputType=xml",
+        "https://los40.cl/arc/outboundfeeds/rss/?outputType=xml"
     )
 
     suspend fun fetchLiveReels(
@@ -44,8 +46,10 @@ class InstagramLiveSource(private val client: OkHttpClient) {
         maxTotal: Int = 16
     ): List<ViralVideo> = coroutineScope {
         val rssUrls = when (region) {
-            HispanicRegion.ES -> listOf(allRssUrls[1], allRssUrls[0], allRssUrls[2])
-            HispanicRegion.CO -> listOf(allRssUrls[2], allRssUrls[0], allRssUrls[1])
+            HispanicRegion.ES -> listOf(allRssUrls[1], allRssUrls[0], allRssUrls[2], allRssUrls[3], allRssUrls[4])
+            HispanicRegion.CO -> listOf(allRssUrls[2], allRssUrls[0], allRssUrls[1], allRssUrls[3], allRssUrls[4])
+            HispanicRegion.AR -> listOf(allRssUrls[3], allRssUrls[0], allRssUrls[1], allRssUrls[2], allRssUrls[4])
+            HispanicRegion.CL -> listOf(allRssUrls[4], allRssUrls[3], allRssUrls[0], allRssUrls[1], allRssUrls[2])
             else -> allRssUrls
         }
 
@@ -105,6 +109,18 @@ class InstagramLiveSource(private val client: OkHttpClient) {
                 async(Dispatchers.IO) { resolveReelMetadata(code, region) }
             }.awaitAll().filterNotNull().distinctBy { it.id }.take(maxTotal)
         }
+
+    suspend fun searchByHashtag(rawTag: String, region: HispanicRegion, maxTotal: Int = 16): List<ViralVideo> {
+        val slug = Formatters.normalizeTagSlug(rawTag)
+        if (slug.length < 2) return emptyList()
+        val matched = searchLiveReels(slug, region, maxTotal = maxTotal)
+        if (matched.size >= 4) return matched
+        val fresh = fetchLiveReels(region, pageOffset = 0, maxTotal = maxTotal + 6)
+        return (matched + fresh.filter { v ->
+            val allText = Formatters.normalizeForSearch("${v.title} ${v.tags.joinToString(" ")} ${v.creatorName}")
+            allText.contains(slug)
+        }).distinctBy { it.id }.take(maxTotal)
+    }
 
     private fun fetchRssXml(rssUrl: String): String? {
         return runCatching {
@@ -168,7 +184,7 @@ class InstagramLiveSource(private val client: OkHttpClient) {
         val views = (likes * viewMultiplier).toLong().coerceAtLeast(likes * 4L)
 
         val title = caption.take(125).ifBlank { "Reel viral de @$handle en Instagram" }
-        val tags = Regex("""#([A-Za-zÀ-ÿ0-9_]+)""").findAll(caption).map { it.groupValues[1] }.take(5).toList()
+        val tags = Formatters.extractHashtags("$caption $rawDesc", maxCount = 8)
         val category = Formatters.classifyCategory(
             title = title,
             author = handle,

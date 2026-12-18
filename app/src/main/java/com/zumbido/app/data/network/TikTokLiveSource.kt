@@ -13,6 +13,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 100% REAL TikTok Spanish-language viral feed fetcher via public TikWM endpoints.
@@ -23,6 +24,7 @@ class TikTokLiveSource(private val client: OkHttpClient) {
 
     private val userAgent =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    private val challengeIdCache = ConcurrentHashMap<String, String>()
 
     suspend fun fetchTrending(region: HispanicRegion, pageOffset: Int = 0, count: Int = 24): List<ViralVideo> =
         withContext(Dispatchers.IO) {
@@ -63,6 +65,38 @@ class TikTokLiveSource(private val client: OkHttpClient) {
             parseVideoArray(arr, region)
         }
 
+    /**
+     * Fetches authentic TikTok videos tagged with the exact #hashtag via TikWM's public
+     * challenge endpoints (reliable without Cloudflare search challenge).
+     */
+    suspend fun searchByHashtag(
+        rawTag: String,
+        region: HispanicRegion,
+        page: Int = 0,
+        count: Int = 18
+    ): List<ViralVideo> = withContext(Dispatchers.IO) {
+        val slug = Formatters.normalizeTagSlug(rawTag)
+        if (slug.length < 2) return@withContext emptyList()
+
+        val challengeId = challengeIdCache[slug] ?: run {
+            val infoUrl = "https://www.tikwm.com/api/challenge/info?challenge_name=${URLEncoder.encode(slug, "UTF-8")}"
+            val infoRoot = getJson(infoUrl) ?: return@withContext emptyList()
+            if (infoRoot.optInt("code", -1) != 0) return@withContext emptyList()
+            val id = infoRoot.optJSONObject("data")?.optString("id").orEmpty()
+            if (id.isNotBlank()) challengeIdCache[slug] = id
+            id
+        }
+        if (challengeId.isBlank()) return@withContext emptyList()
+
+        delay(1_150L)
+        val cursor = (page * count).coerceAtLeast(0)
+        val postsUrl = "https://www.tikwm.com/api/challenge/posts?challenge_id=$challengeId&count=$count&cursor=$cursor"
+        val postsRoot = getJson(postsUrl) ?: return@withContext emptyList()
+        if (postsRoot.optInt("code", -1) != 0) return@withContext emptyList()
+        val arr = postsRoot.optJSONObject("data")?.optJSONArray("videos") ?: return@withContext emptyList()
+        parseVideoArray(arr, region, extraTag = slug)
+    }
+
     private fun fetchRegionFeed(regionCode: String, count: Int): List<ViralVideo> {
         val url = "https://www.tikwm.com/api/feed/list?region=$regionCode&count=$count"
         val root = getJson(url) ?: return emptyList()
@@ -89,7 +123,7 @@ class TikTokLiveSource(private val client: OkHttpClient) {
         }.getOrNull()
     }
 
-    private fun parseVideoArray(arr: JSONArray, region: HispanicRegion): List<ViralVideo> {
+    private fun parseVideoArray(arr: JSONArray, region: HispanicRegion, extraTag: String? = null): List<ViralVideo> {
         val list = ArrayList<ViralVideo>(arr.length())
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
@@ -112,7 +146,10 @@ class TikTokLiveSource(private val client: OkHttpClient) {
             val shares = item.optLong("share_count", 0L)
             val duration = item.optInt("duration", 28).coerceAtLeast(5)
 
-            val tags = Regex("""#([A-Za-zÀ-ÿ0-9_]+)""").findAll(title).map { it.groupValues[1] }.take(5).toList()
+            val extractedTags = Formatters.extractHashtags(title, maxCount = 8)
+            val tags = if (!extraTag.isNullOrBlank() && extractedTags.none { Formatters.normalizeTagSlug(it) == extraTag }) {
+                listOf(extraTag) + extractedTags
+            } else extractedTags
             val category = Formatters.classifyCategory(
                 title = title,
                 author = authorName,

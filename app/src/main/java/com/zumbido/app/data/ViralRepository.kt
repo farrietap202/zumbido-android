@@ -11,9 +11,11 @@ import com.zumbido.app.data.network.TikTokLiveSource
 import com.zumbido.app.data.network.YouTubeLiveSource
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.Platform
+import com.zumbido.app.model.SearchMode
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.util.ContentFilter
+import com.zumbido.app.util.Formatters
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
@@ -266,6 +268,7 @@ class ViralRepository(
         query: String,
         region: HispanicRegion,
         platformFilter: Platform?,
+        searchMode: SearchMode = SearchMode.ALL,
         page: Int = 0
     ): List<ViralVideo> = coroutineScope {
         val trimmed = query.trim()
@@ -276,18 +279,33 @@ class ViralRepository(
             return@coroutineScope listOfNotNull(parsed)
         }
 
-        val tokenKey = "${trimmed.lowercase()}_${region.countryCode}"
+        val effectiveMode = SearchEngine.resolveEffectiveMode(trimmed, searchMode)
+        val cleanTagSlug = Formatters.normalizeTagSlug(trimmed)
+        val primaryKeyword = Formatters.normalizeForSearch(trimmed)
+            .split(" ")
+            .firstOrNull { it.length >= 3 }
+            .orEmpty()
+        val tokenKey = "${effectiveMode.name}_${trimmed.lowercase()}_${region.countryCode}"
 
         val jobs = buildList {
             if (platformFilter == null || platformFilter == Platform.YOUTUBE) {
                 add(async {
-                    if (page == 0) {
+                    val rawList = if (page == 0) {
                         val p1 = withTimeoutOrNull(8_500L) {
-                            youtubeSource.searchSpanishVideosPaged("$trimmed español", region, Platform.YOUTUBE, maxItems = 30)
+                            if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
+                                youtubeSource.searchByHashtagPaged(cleanTagSlug, region, maxItems = 30)
+                            } else {
+                                youtubeSource.searchSpanishVideosPaged("$trimmed español", region, Platform.YOUTUBE, maxItems = 30)
+                            }
                         }
                         p1?.continuationToken?.let { ytSearchContinuations[tokenKey] = it }
+                        val extraQuery = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
+                            "#$cleanTagSlug #shorts humor viral"
+                        } else {
+                            "$trimmed humor viral shorts español"
+                        }
                         val p2 = withTimeoutOrNull(8_500L) {
-                            youtubeSource.searchSpanishVideos("$trimmed humor viral shorts español", region, Platform.YOUTUBE, maxItems = 22)
+                            youtubeSource.searchSpanishVideos(extraQuery, region, Platform.YOUTUBE, maxItems = 22)
                         }.orEmpty()
                         ((p1?.videos.orEmpty()) + p2).distinctBy { it.id }
                     } else {
@@ -310,40 +328,83 @@ class ViralRepository(
                                 4 -> "latino tendencia"
                                 else -> "nuevo viral 2026 español"
                             }
+                            val q = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
+                                "#$cleanTagSlug $extraTag"
+                            } else "$trimmed $extraTag"
                             withTimeoutOrNull(8_500L) {
-                                youtubeSource.searchSpanishVideos("$trimmed $extraTag", region, Platform.YOUTUBE, maxItems = 28)
+                                youtubeSource.searchSpanishVideos(q, region, Platform.YOUTUBE, maxItems = 28)
                             }.orEmpty()
                         }
                     }
+                    rawList.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
             if (platformFilter == null || platformFilter == Platform.TIKTOK) {
                 add(async {
-                    val searchHits = if (page == 0) {
-                        withTimeoutOrNull(6_500L) { tikTokSource.search(trimmed, region, count = 20) }.orEmpty()
-                    } else emptyList()
-                    val regionalMore = withTimeoutOrNull(8_000L) {
-                        tikTokSource.fetchTrending(region, pageOffset = page + 1, count = 24)
-                    }.orEmpty()
-                    (searchHits + regionalMore).filter { ContentFilter.isAllowedInMainFeed(it) }.distinctBy { it.id }
+                    val combined = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
+                        val byTag = withTimeoutOrNull(9_500L) {
+                            tikTokSource.searchByHashtag(cleanTagSlug, region, page = page, count = 20)
+                        }.orEmpty()
+                        val byFallback = if (byTag.size < 4 && page == 0) {
+                            withTimeoutOrNull(7_000L) { tikTokSource.fetchTrending(region, pageOffset = 1, count = 18) }
+                                .orEmpty()
+                                .filter { v ->
+                                    val txt = Formatters.normalizeForSearch("${v.title} ${v.tags.joinToString(" ")}")
+                                    txt.contains(cleanTagSlug)
+                                }
+                        } else emptyList()
+                        byTag + byFallback
+                    } else {
+                        val searchHits = if (page == 0) {
+                            withTimeoutOrNull(6_000L) { tikTokSource.search(trimmed, region, count = 18) }.orEmpty()
+                        } else emptyList()
+                        val challengeHits = if (searchHits.size < 5 && primaryKeyword.length >= 3) {
+                            withTimeoutOrNull(8_500L) {
+                                tikTokSource.searchByHashtag(primaryKeyword, region, page = page, count = 16)
+                            }.orEmpty()
+                        } else emptyList()
+                        val regionalMore = if (searchHits.isEmpty() && challengeHits.isEmpty()) {
+                            withTimeoutOrNull(8_000L) {
+                                tikTokSource.fetchTrending(region, pageOffset = page + 1, count = 20)
+                            }.orEmpty()
+                        } else emptyList()
+                        searchHits + challengeHits + regionalMore
+                    }
+                    combined.filter { ContentFilter.isAllowedInMainFeed(it) }.distinctBy { it.id }
                 })
             }
             if (platformFilter == null || platformFilter == Platform.INSTAGRAM) {
                 add(async {
-                    val list = if (page == 0) {
-                        withTimeoutOrNull(8_000L) { instagramSource.searchLiveReels(trimmed, region, maxTotal = 16) }.orEmpty()
+                    val list = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
+                        withTimeoutOrNull(9_500L) {
+                            instagramSource.searchByHashtag(cleanTagSlug, region, maxTotal = 18)
+                        }.orEmpty()
+                    } else if (page == 0) {
+                        withTimeoutOrNull(8_500L) {
+                            instagramSource.searchLiveReels(trimmed, region, maxTotal = 18)
+                        }.orEmpty()
                     } else {
-                        withTimeoutOrNull(8_000L) { instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 14) }.orEmpty()
+                        withTimeoutOrNull(8_000L) {
+                            instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 14)
+                        }.orEmpty()
                     }
                     list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
             if (platformFilter == null || platformFilter == Platform.FACEBOOK) {
                 add(async {
-                    val list = if (page == 0) {
-                        withTimeoutOrNull(8_500L) { facebookSource.searchLiveVideos(trimmed, maxTotal = 36) }.orEmpty()
+                    val list = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
+                        withTimeoutOrNull(9_500L) {
+                            facebookSource.searchByHashtag(cleanTagSlug, maxTotal = 36)
+                        }.orEmpty()
+                    } else if (page == 0) {
+                        withTimeoutOrNull(8_500L) {
+                            facebookSource.searchLiveVideos(trimmed, maxTotal = 36)
+                        }.orEmpty()
                     } else {
-                        withTimeoutOrNull(8_500L) { facebookSource.fetchLiveVideos(region, pageOffset = page, maxTotal = 28) }.orEmpty()
+                        withTimeoutOrNull(8_500L) {
+                            facebookSource.fetchLiveVideos(region, pageOffset = page, maxTotal = 28)
+                        }.orEmpty()
                     }
                     list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })

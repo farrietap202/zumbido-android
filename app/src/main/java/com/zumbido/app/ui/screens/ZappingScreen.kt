@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -81,6 +83,7 @@ import com.zumbido.app.model.Platform
 import com.zumbido.app.model.UserPreferences
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.ui.components.ActionCircleButton
+import com.zumbido.app.ui.components.HashtagChip
 import com.zumbido.app.ui.components.PlatformBadge
 import com.zumbido.app.ui.components.ViralScorePill
 import com.zumbido.app.ui.theme.AdaptiveUiInfo
@@ -108,6 +111,7 @@ fun ZappingScreen(
     onOpenFullDetails: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
     onDownloadVideo: (ViralVideo) -> Unit,
+    onHashtagClick: (String) -> Unit,
     onShareVideo: (ViralVideo) -> Unit
 ) {
     val ext = LocalZumbidoColors.current
@@ -116,7 +120,7 @@ fun ZappingScreen(
     var globalMuted by remember { mutableStateOf(false) }
 
     // Prioritize vertical / short-form TikTok, Reels & Humor clips first, mixed cleanly
-    val feedList = remember(videos.size, shuffleNonce) {
+    val feedList = remember(videos.size, videos.firstOrNull()?.id, shuffleNonce) {
         videos.shuffled(java.util.Random(shuffleNonce))
     }
 
@@ -196,12 +200,14 @@ fun ZappingScreen(
                 onOpenFullDetails = { onOpenFullDetails(video) },
                 onToggleFavorite = { onToggleFavorite(video) },
                 onDownload = { onDownloadVideo(video) },
+                onHashtagClick = onHashtagClick,
                 onShare = { onShareVideo(video) }
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ZappingVideoPage(
     video: ViralVideo,
@@ -221,6 +227,7 @@ private fun ZappingVideoPage(
     onOpenFullDetails: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
+    onHashtagClick: (String) -> Unit,
     onShare: () -> Unit
 ) {
     val ext = LocalZumbidoColors.current
@@ -444,6 +451,24 @@ private fun ZappingVideoPage(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            val zTags = remember(video.id, video.title, video.tags) {
+                Formatters.extractDisplayHashtags(video.title, video.description, video.tags, video.creatorName, limit = 3)
+            }
+            if (zTags.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    zTags.forEach { tag ->
+                        HashtagChip(
+                            tag = tag,
+                            compact = true,
+                            onClick = { onHashtagClick(tag) }
+                        )
+                    }
+                }
+            }
         }
     }
 }

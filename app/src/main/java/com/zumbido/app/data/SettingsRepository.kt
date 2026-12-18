@@ -87,6 +87,24 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun deleteDownloadedVideo(item: DownloadedVideo, deleteMediaFile: Boolean): Boolean {
+        var fileDeleted = false
+        if (deleteMediaFile) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val uri = android.net.Uri.parse(item.localUri)
+                    fileDeleted = when (uri.scheme) {
+                        "content" -> context.contentResolver.delete(uri, null, null) > 0
+                        "file" -> uri.path?.let { File(it).delete() } == true
+                        else -> false
+                    }
+                }
+            }
+        }
+        removeDownloadedVideo(item.video.id)
+        return fileDeleted
+    }
+
     suspend fun updatePreferences(transform: (UserPreferences) -> UserPreferences) {
         context.zumbidoDataStore.edit { prefs ->
             val current = prefs[Keys.USER_PREFS]?.let {

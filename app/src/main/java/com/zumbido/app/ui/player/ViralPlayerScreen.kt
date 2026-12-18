@@ -21,6 +21,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,7 +46,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Download
@@ -80,6 +81,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -105,6 +107,7 @@ import com.zumbido.app.model.PlaybackSource
 import com.zumbido.app.model.UserPreferences
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.ui.components.ActionCircleButton
+import com.zumbido.app.ui.components.HashtagChip
 import com.zumbido.app.ui.components.PlatformBadge
 import com.zumbido.app.ui.components.ViralScorePill
 import com.zumbido.app.ui.theme.AdaptiveUiInfo
@@ -133,6 +136,7 @@ fun ViralPlayerScreen(
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
     onCapturedMediaUrl: (String, String) -> Unit,
+    onHashtagClick: (String) -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit
 ) {
@@ -237,6 +241,7 @@ fun ViralPlayerScreen(
                         onToggleFavorite = onToggleFavorite,
                         onDownload = onDownload,
                         onPlayNextRandom = onPlayNextRandom,
+                        onHashtagClick = onHashtagClick,
                         onShare = onShare,
                         onOpenExternal = onOpenExternal
                     )
@@ -349,6 +354,7 @@ fun ViralPlayerScreen(
                                 onToggleFavorite = onToggleFavorite,
                                 onDownload = onDownload,
                                 onPlayNextRandom = onPlayNextRandom,
+                                onHashtagClick = onHashtagClick,
                                 onShare = onShare,
                                 onOpenExternal = onOpenExternal
                             )
@@ -984,6 +990,7 @@ private fun buildResponsiveEmbedHtml(embedUrl: String, isFacebook: Boolean = fal
     </html>
 """.trimIndent()
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerMetaSummary(
     video: ViralVideo,
@@ -993,10 +1000,20 @@ private fun PlayerMetaSummary(
     onToggleFavorite: () -> Unit,
     onDownload: () -> Unit,
     onPlayNextRandom: () -> Unit,
+    onHashtagClick: (String) -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit
 ) {
     val ext = LocalZumbidoColors.current
+    val playerHashtags = remember(video.id, video.title, video.tags) {
+        Formatters.extractDisplayHashtags(
+            title = video.title,
+            description = video.description,
+            tags = video.tags,
+            creatorName = video.creatorName,
+            limit = 6
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1024,6 +1041,21 @@ private fun PlayerMetaSummary(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        if (playerHashtags.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                playerHashtags.forEach { tag ->
+                    HashtagChip(
+                        tag = tag,
+                        compact = false,
+                        onClick = { onHashtagClick(tag) }
+                    )
+                }
+            }
+        }
 
         // Detailed exact metrics strip
         Surface(
@@ -1198,12 +1230,27 @@ private fun RelatedVideoRow(
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color.Black)
         ) {
-            AsyncImage(
-                model = video.thumbnailUrl,
-                contentDescription = video.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            if (video.isVertical) {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().alpha(0.35f)
+                )
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                AsyncImage(
+                    model = video.thumbnailUrl,
+                    contentDescription = video.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
             PlatformBadge(
                 platform = video.platform,
                 badgeStyle = badgeStyle,

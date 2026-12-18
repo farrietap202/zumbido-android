@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/farrietap202/zumbido-android/releases/latest">
-    <img src="https://img.shields.io/badge/Descargar_APK-v1.7.0_Universal-FF2E63?style=for-the-badge&logo=android&logoColor=white" alt="Descargar APK" />
+    <img src="https://img.shields.io/badge/Descargar_APK-v1.8.0_Universal-FF2E63?style=for-the-badge&logo=android&logoColor=white" alt="Descargar APK" />
   </a>
   <img src="https://img.shields.io/badge/Android-7.0%2B_(API_24)-00C9A7?style=for-the-badge" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/Android_TV-Compatible-7B61FF?style=for-the-badge" alt="Android TV" />
@@ -21,7 +21,7 @@
 
 ## 📥 Descarga Directa (APK Listo para Instalar)
 
-👉 **[Descargar Zumbido-v1.7.0-universal.apk](https://github.com/farrietap202/zumbido-android/releases/download/v1.7.0/Zumbido-v1.7.0-universal.apk)**
+👉 **[Descargar Zumbido-v1.8.0-universal.apk](https://github.com/farrietap202/zumbido-android/releases/download/v1.8.0/Zumbido-v1.8.0-universal.apk)**
 
 Compatible con:
 - 📱 **Teléfonos Android** (vertical y horizontal, pantallas pequeñas a grandes)
@@ -40,7 +40,7 @@ Compatible con:
 
 ### 🎛️ Filtros Avanzados y Modo Aleatorio
 - Filtra por **plataforma** (`Todas`, `TikTok`, `Instagram`, `YouTube`, `Facebook`).
-- Filtra por **categoría / tipo de video** (`Humor y Memes`, `Música y Baile`, `Deportes`, `Gaming`, `Curiosidades`, `Cocina y Viajes`, `Tecnología`, `Reacciones`, `Shorts y Reels`).
+- Filtra por **categoría / tipo de video** (`Humor y Memes`, `Comedia y Sketches`, `Trends Virales`, `Fails y Bromas`, `Curiosidades`, `Reacciones y Chisme`, `Comida y Retos`, `Gaming Gracioso`, `Trucos y Tech`, `Shorts y Reels`) — **sin música ni deportes**.
 - Ordena por **🎲 Aleatorio** (mezcla real de todas las redes), **🔥 Más Virales**, **❤️ Más Likes**, **💬 Más Comentados** o **🕒 Recientes**.
 
 ### ▶️ Reproductor Híbrido Integrado
@@ -48,11 +48,16 @@ Compatible con:
 - **Motor Integrado Inteligente (Smart Embed + Web Directa)** con cambio instantáneo de modo para reproducir videos de YouTube, TikTok, Instagram y Facebook sin salir de Zumbido.
 - **Importar / Compartir cualquier enlace**: pega o comparte un enlace público desde TikTok, Instagram, YouTube o Facebook para verlo al instante dentro de la app.
 
-### 🔎 Búsqueda Inteligente en Español
-- Búsqueda instantánea **insensible a tildes/mayúsculas**, tolerante a errores tipográficos (Levenshtein) y con expansión de sinónimos hispanos.
-- Resultados combinados locales y en vivo across plataformas.
-- Filtros dentro del buscador por plataforma, categoría, duración (`Cortos <1m`, `Medios 1-10m`, `Largos >10m`) y orden.
-- **Búsqueda por voz 🎤** en español, historial de búsquedas recientes y sugerencias en tendencia.
+### 🔎 Buscador Inteligente y `#Hashtags` Multired
+- **3 modos de búsqueda**: `Todo`, **`# Hashtags`** (busca `#palabra` simultáneamente en **TikTok, Instagram, YouTube y Facebook** con endpoints nativos de hashtag) y `Creadores`.
+- **Autocompletado instantáneo** mientras escribes (`#hashtags` reales con contador y `@creadores`) + **Nube de #Hashtags Virales** extraída del catálogo.
+- Búsqueda insensible a tildes/mayúsculas/`#`, con stemming de plurales en español, sinónimos de humor/trends y tolerancia a errores tipográficos (Levenshtein).
+- **Chips `#hashtag` interactivos** en Inicio, Tarjetas, Zapping y Reproductor + contadores por red (`TikTok · IG · FB · YT`).
+- Filtros dentro del buscador por plataforma, categoría, duración (`Cortos <1m`, `Medios 1-10m`, `Largos >10m`), orden y **búsqueda por voz 🎤**.
+
+### ⬇️ Descargas MP4 Offline y Actualización Automática (OTA)
+- Descarga videos MP4 completos (incluyendo YouTube muxed con audio) a `Movies/Zumbido` con verificación de integridad `ftyp` y gestión/eliminación directa desde Biblioteca.
+- **Actualizador integrado** desde GitHub Releases con verificación automática y barra de progreso.
 
 ### 🎨 Personalización Total (Temas, Apariencias y Ajustes)
 - **4 Modos de tema**: `Oscuro`, `Claro`, `AMOLED Puro` y `Sistema`.

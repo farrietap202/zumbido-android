@@ -17,16 +17,19 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.Alignment
@@ -62,6 +65,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zumbido.app.data.UpdateCheckStatus
+import com.zumbido.app.model.HashtagTrend
+import com.zumbido.app.model.SearchMode
+import com.zumbido.app.model.SearchSuggestion
 import com.zumbido.app.model.ThemeMode
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.ui.ZumbidoViewModel
@@ -182,6 +188,8 @@ private fun ZumbidoAppRoot(
     val homeState by viewModel.homeState.collectAsStateWithLifecycle()
     val filteredHome by viewModel.filteredHomeVideos.collectAsStateWithLifecycle()
     val topTrending by viewModel.topTrendingVideos.collectAsStateWithLifecycle()
+    val trendingHashtags by viewModel.trendingHashtags.collectAsStateWithLifecycle()
+    val autocompleteSuggestions by viewModel.autocompleteSuggestions.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
@@ -205,6 +213,17 @@ private fun ZumbidoAppRoot(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showExitDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+
+    fun navigateToHashtagSearch(rawTag: String) {
+        viewModel.closePlayer()
+        currentTab = MainTab.SEARCH
+        viewModel.searchByHashtag(rawTag)
+    }
+
+    fun openSearchTab(hashtagMode: Boolean) {
+        currentTab = MainTab.SEARCH
+        viewModel.setSearchMode(if (hashtagMode) SearchMode.HASHTAG else SearchMode.ALL)
+    }
 
     // Keep screen on when player is active if enabled in settings
     DisposableEffect(activeVideo, preferences.keepScreenOn) {
@@ -335,6 +354,12 @@ private fun ZumbidoAppRoot(
                         }
                     }
 
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(ext.cardBorder.copy(alpha = 0.7f))
+                    )
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                         TabContentHost(
                             currentTab = currentTab,
@@ -342,11 +367,14 @@ private fun ZumbidoAppRoot(
                             homeState = homeState,
                             filteredHome = filteredHome,
                             topTrending = topTrending,
+                            trendingHashtags = trendingHashtags,
+                            autocompleteSuggestions = autocompleteSuggestions,
                             searchState = searchState,
                             searchResults = searchResults,
                             favorites = favorites,
                             downloads = downloads,
                             favoriteIds = favoriteIds,
+                            downloadedIds = downloadedIds,
                             history = history,
                             searchHistory = searchHistory,
                             preferences = preferences,
@@ -356,6 +384,8 @@ private fun ZumbidoAppRoot(
                             onCheckAppUpdate = { viewModel.checkForAppUpdate(manualRequest = true) },
                             onLaunchVoiceSearch = ::launchVoiceSearch,
                             onOpenImportDialog = { showImportDialog = true },
+                            onOpenSearch = ::openSearchTab,
+                            onHashtagClick = ::navigateToHashtagSearch,
                             onShareVideo = ::shareVideo,
                             onOpenGitHub = { openExternalUrl(MainActivity.GITHUB_REPO_URL) },
                             onRequestExit = { showExitDialog = true }
@@ -367,30 +397,43 @@ private fun ZumbidoAppRoot(
                 Scaffold(
                     containerColor = MaterialTheme.colorScheme.background,
                     bottomBar = {
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 4.dp
+                        Surface(
+                            color = ext.glassSurface,
+                            tonalElevation = 6.dp
                         ) {
-                            MainTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentTab = tab },
-                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = Color.White,
-                                        selectedTextColor = ext.accentPrimary,
-                                        indicatorColor = ext.accentPrimary
-                                    )
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(ext.cardBorder.copy(alpha = 0.7f))
                                 )
+                                NavigationBar(
+                                    containerColor = Color.Transparent,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    MainTab.entries.forEach { tab ->
+                                        val selected = currentTab == tab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { currentTab = tab },
+                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                            label = {
+                                                Text(
+                                                    text = tab.label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = Color.White,
+                                                selectedTextColor = ext.accentPrimary,
+                                                indicatorColor = ext.accentPrimary
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -406,11 +449,14 @@ private fun ZumbidoAppRoot(
                             homeState = homeState,
                             filteredHome = filteredHome,
                             topTrending = topTrending,
+                            trendingHashtags = trendingHashtags,
+                            autocompleteSuggestions = autocompleteSuggestions,
                             searchState = searchState,
                             searchResults = searchResults,
                             favorites = favorites,
                             downloads = downloads,
                             favoriteIds = favoriteIds,
+                            downloadedIds = downloadedIds,
                             history = history,
                             searchHistory = searchHistory,
                             preferences = preferences,
@@ -420,6 +466,8 @@ private fun ZumbidoAppRoot(
                             onCheckAppUpdate = { viewModel.checkForAppUpdate(manualRequest = true) },
                             onLaunchVoiceSearch = ::launchVoiceSearch,
                             onOpenImportDialog = { showImportDialog = true },
+                            onOpenSearch = ::openSearchTab,
+                            onHashtagClick = ::navigateToHashtagSearch,
                             onShareVideo = ::shareVideo,
                             onOpenGitHub = { openExternalUrl(MainActivity.GITHUB_REPO_URL) },
                             onRequestExit = { showExitDialog = true }
@@ -453,6 +501,7 @@ private fun ZumbidoAppRoot(
                     onToggleFavorite = { viewModel.toggleFavorite(playing) },
                     onDownload = { viewModel.downloadVideo(playing) },
                     onCapturedMediaUrl = viewModel::registerCapturedMediaUrl,
+                    onHashtagClick = ::navigateToHashtagSearch,
                     onShare = { shareVideo(playing) },
                     onOpenExternal = { openExternalUrl(playing.videoUrl) }
                 )
@@ -550,11 +599,14 @@ private fun TabContentHost(
     homeState: com.zumbido.app.ui.HomeUiState,
     filteredHome: List<ViralVideo>,
     topTrending: List<ViralVideo>,
+    trendingHashtags: List<HashtagTrend>,
+    autocompleteSuggestions: List<SearchSuggestion>,
     searchState: com.zumbido.app.ui.SearchUiState,
     searchResults: List<ViralVideo>,
     favorites: List<ViralVideo>,
     downloads: List<com.zumbido.app.model.DownloadedVideo>,
     favoriteIds: Set<String>,
+    downloadedIds: Set<String>,
     history: List<ViralVideo>,
     searchHistory: List<String>,
     preferences: com.zumbido.app.model.UserPreferences,
@@ -564,6 +616,8 @@ private fun TabContentHost(
     onCheckAppUpdate: () -> Unit,
     onLaunchVoiceSearch: () -> Unit,
     onOpenImportDialog: () -> Unit,
+    onOpenSearch: (Boolean) -> Unit,
+    onHashtagClick: (String) -> Unit,
     onShareVideo: (ViralVideo) -> Unit,
     onOpenGitHub: () -> Unit,
     onRequestExit: () -> Unit
@@ -573,7 +627,9 @@ private fun TabContentHost(
             homeState = homeState,
             filteredVideos = filteredHome,
             topTrending = topTrending,
+            trendingHashtags = trendingHashtags,
             favoriteIds = favoriteIds,
+            downloadedIds = downloadedIds,
             updateStatus = updateStatus,
             preferences = preferences,
             adaptive = adaptive,
@@ -593,6 +649,8 @@ private fun TabContentHost(
                 }
             },
             onOpenImportUrl = onOpenImportDialog,
+            onOpenSearch = onOpenSearch,
+            onHashtagClick = onHashtagClick,
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onDownloadVideo = viewModel::downloadVideo,
@@ -609,22 +667,29 @@ private fun TabContentHost(
             onOpenFullDetails = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onDownloadVideo = viewModel::downloadVideo,
+            onHashtagClick = onHashtagClick,
             onShareVideo = onShareVideo
         )
         MainTab.SEARCH -> SearchScreen(
             searchState = searchState,
             results = searchResults,
+            trendingHashtags = trendingHashtags,
+            autocompleteSuggestions = autocompleteSuggestions,
             searchHistory = searchHistory,
             favoriteIds = favoriteIds,
+            downloadedIds = downloadedIds,
             preferences = preferences,
             adaptive = adaptive,
             onQueryChange = viewModel::updateSearchQuery,
-            onSubmitQuery = viewModel::submitSearch,
+            onSubmitQuery = { q, mode -> viewModel.submitSearch(q, mode) },
+            onSelectSearchMode = viewModel::setSearchMode,
+            onHashtagClick = onHashtagClick,
             onVoiceSearch = onLaunchVoiceSearch,
             onSelectPlatform = viewModel::setSearchPlatform,
             onSelectCategory = viewModel::setSearchCategory,
             onSelectDuration = viewModel::setSearchDuration,
             onSelectSort = viewModel::setSearchSort,
+            onClearFilters = viewModel::clearSearchFilters,
             onRemoveHistory = viewModel::removeSearchHistoryItem,
             onClearHistory = viewModel::clearSearchHistory,
             onLoadMoreSearch = viewModel::loadMoreSearchResults,
@@ -642,6 +707,8 @@ private fun TabContentHost(
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onDownloadVideo = viewModel::downloadVideo,
+            onDeleteDownload = viewModel::deleteDownloadedVideo,
+            onHashtagClick = onHashtagClick,
             onShareVideo = onShareVideo,
             onClearHistory = viewModel::clearWatchHistory
         )

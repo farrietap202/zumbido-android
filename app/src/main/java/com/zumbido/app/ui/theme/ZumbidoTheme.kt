@@ -30,8 +30,13 @@ data class ZumbidoExtendedColors(
     val accentTertiary: Color,
     val cardElevated: Color,
     val cardBorder: Color,
+    val cardBorderHighlight: Color,
     val subtleSurface: Color,
+    val glassSurface: Color,
+    val ambientGlowStart: Color,
+    val ambientGlowEnd: Color,
     val dangerRed: Color,
+    val successGreen: Color,
     val cardCornerDp: Dp
 )
 
@@ -41,10 +46,15 @@ val LocalZumbidoColors = staticCompositionLocalOf {
         accentPrimary = Color(0xFFFF2E63),
         accentSecondary = Color(0xFF00F5D4),
         accentTertiary = Color(0xFFFF9F1C),
-        cardElevated = Color(0xFF151926),
-        cardBorder = Color(0xFF252B3F),
-        subtleSurface = Color(0xFF1B2030),
+        cardElevated = Color(0xFF141826),
+        cardBorder = Color(0xFF252D46),
+        cardBorderHighlight = Color(0xFF394466),
+        subtleSurface = Color(0xFF1B2134),
+        glassSurface = Color(0xCC121624),
+        ambientGlowStart = Color(0x28FF2E63),
+        ambientGlowEnd = Color(0x1800F5D4),
         dangerRed = Color(0xFFFF4757),
+        successGreen = Color(0xFF00D68F),
         cardCornerDp = 18.dp
     )
 }
@@ -119,37 +129,50 @@ fun ZumbidoTheme(
         accentSecondary = secondary,
         accentTertiary = tertiary,
         cardElevated = when {
-            isAmoled -> Color(0xFF0A0C12)
-            useDark -> Color(0xFF151927)
+            isAmoled -> Color(0xFF090B12)
+            useDark -> Color(0xFF131726)
             else -> Color(0xFFFFFFFF)
         },
         cardBorder = when {
-            isAmoled -> Color(0xFF1F2330)
-            useDark -> Color(0xFF252C42)
-            else -> Color(0xFFE1E6F0)
+            isAmoled -> Color(0xFF1E2231)
+            useDark -> Color(0xFF242C45)
+            else -> Color(0xFFDEE4F0)
+        },
+        cardBorderHighlight = when {
+            isAmoled -> Color(0xFF2D3348)
+            useDark -> Color(0xFF384468)
+            else -> Color(0xFFC5CFE4)
         },
         subtleSurface = when {
-            isAmoled -> Color(0xFF11131C)
-            useDark -> Color(0xFF1C2234)
-            else -> Color(0xFFEEF1F8)
+            isAmoled -> Color(0xFF11141F)
+            useDark -> Color(0xFF1B2135)
+            else -> Color(0xFFEEF2F9)
         },
+        glassSurface = when {
+            isAmoled -> Color(0xE006070B)
+            useDark -> Color(0xDB101421)
+            else -> Color(0xEBFFFFFF)
+        },
+        ambientGlowStart = primary.copy(alpha = if (useDark) 0.19f else 0.10f),
+        ambientGlowEnd = secondary.copy(alpha = if (useDark) 0.12f else 0.08f),
         dangerRed = Color(0xFFFF3B5C),
+        successGreen = Color(0xFF00D68F),
         cardCornerDp = preferences.cardCornerStyle.radiusDp.dp
     )
 
     val s = preferences.fontScale.scale
     val typography = Typography(
-        headlineMedium = TextStyle(fontSize = (24 * s).sp, lineHeight = (30 * s).sp, fontWeight = FontWeight.ExtraBold),
-        headlineSmall = TextStyle(fontSize = (20 * s).sp, lineHeight = (26 * s).sp, fontWeight = FontWeight.Bold),
-        titleLarge = TextStyle(fontSize = (18 * s).sp, lineHeight = (24 * s).sp, fontWeight = FontWeight.Bold),
-        titleMedium = TextStyle(fontSize = (15 * s).sp, lineHeight = (20 * s).sp, fontWeight = FontWeight.SemiBold),
+        headlineMedium = TextStyle(fontSize = (24 * s).sp, lineHeight = (30 * s).sp, fontWeight = FontWeight.Black, letterSpacing = (-0.4).sp),
+        headlineSmall = TextStyle(fontSize = (20 * s).sp, lineHeight = (26 * s).sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.25).sp),
+        titleLarge = TextStyle(fontSize = (18 * s).sp, lineHeight = (24 * s).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.15).sp),
+        titleMedium = TextStyle(fontSize = (15 * s).sp, lineHeight = (20.5f * s).sp, fontWeight = FontWeight.Bold),
         titleSmall = TextStyle(fontSize = (13.5f * s).sp, lineHeight = (18 * s).sp, fontWeight = FontWeight.SemiBold),
         bodyLarge = TextStyle(fontSize = (15 * s).sp, lineHeight = (21 * s).sp, fontWeight = FontWeight.Normal),
         bodyMedium = TextStyle(fontSize = (13.5f * s).sp, lineHeight = (19 * s).sp, fontWeight = FontWeight.Normal),
         bodySmall = TextStyle(fontSize = (12 * s).sp, lineHeight = (16 * s).sp, fontWeight = FontWeight.Normal),
-        labelLarge = TextStyle(fontSize = (13 * s).sp, lineHeight = (17 * s).sp, fontWeight = FontWeight.SemiBold),
-        labelMedium = TextStyle(fontSize = (11.5f * s).sp, lineHeight = (15 * s).sp, fontWeight = FontWeight.Medium),
-        labelSmall = TextStyle(fontSize = (10.5f * s).sp, lineHeight = (14 * s).sp, fontWeight = FontWeight.Medium)
+        labelLarge = TextStyle(fontSize = (13 * s).sp, lineHeight = (17 * s).sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp),
+        labelMedium = TextStyle(fontSize = (11.5f * s).sp, lineHeight = (15 * s).sp, fontWeight = FontWeight.Medium, letterSpacing = 0.15.sp),
+        labelSmall = TextStyle(fontSize = (10.5f * s).sp, lineHeight = (14 * s).sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp)
     )
 
     val corner = preferences.cardCornerStyle.radiusDp.dp

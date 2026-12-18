@@ -1,6 +1,7 @@
 package com.zumbido.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,10 +23,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -33,62 +30,86 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Tag
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zumbido.app.data.SearchEngine
 import com.zumbido.app.model.DurationFilter
+import com.zumbido.app.model.HashtagTrend
 import com.zumbido.app.model.LayoutStyle
 import com.zumbido.app.model.Platform
+import com.zumbido.app.model.SearchMode
+import com.zumbido.app.model.SearchSuggestion
 import com.zumbido.app.model.SortMode
 import com.zumbido.app.model.UserPreferences
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.ui.SearchUiState
 import com.zumbido.app.ui.components.CompactGridVideoCard
+import com.zumbido.app.ui.components.HashtagChip
+import com.zumbido.app.ui.components.SectionHeader
+import com.zumbido.app.ui.components.ShimmerVideoCardPlaceholder
 import com.zumbido.app.ui.components.ViralVideoCard
 import com.zumbido.app.ui.components.ZumbidoFilterChip
 import com.zumbido.app.ui.components.platformIcon
 import com.zumbido.app.ui.theme.AdaptiveUiInfo
 import com.zumbido.app.ui.theme.LocalZumbidoColors
 import com.zumbido.app.ui.theme.tvFocusRing
+import com.zumbido.app.util.Formatters
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchScreen(
     searchState: SearchUiState,
     results: List<ViralVideo>,
+    trendingHashtags: List<HashtagTrend>,
+    autocompleteSuggestions: List<SearchSuggestion>,
     searchHistory: List<String>,
     favoriteIds: Set<String>,
+    downloadedIds: Set<String>,
     preferences: UserPreferences,
     adaptive: AdaptiveUiInfo,
     onQueryChange: (String) -> Unit,
-    onSubmitQuery: (String) -> Unit,
+    onSubmitQuery: (String, SearchMode?) -> Unit,
+    onSelectSearchMode: (SearchMode) -> Unit,
+    onHashtagClick: (String) -> Unit,
     onVoiceSearch: () -> Unit,
     onSelectPlatform: (Platform?) -> Unit,
     onSelectCategory: (VideoCategory) -> Unit,
     onSelectDuration: (DurationFilter) -> Unit,
     onSelectSort: (SortMode) -> Unit,
+    onClearFilters: () -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
     onLoadMoreSearch: () -> Unit,
@@ -100,12 +121,26 @@ fun SearchScreen(
     val ext = LocalZumbidoColors.current
     val columns = adaptive.gridColumns(preferences.layoutStyle)
     val gridState = rememberLazyGridState()
+    val effectiveMode = SearchEngine.resolveEffectiveMode(searchState.query, searchState.searchMode)
 
-    val shouldAutoLoadMore by remember(results.size, searchState.isLoadingMore, searchState.isSearchingRemote) {
+    val platformCounts = remember(results) {
+        Platform.entries.associateWith { p -> results.count { it.platform == p } }
+    }
+
+    val shouldAutoLoadMore by remember(
+        results.size,
+        searchState.query,
+        searchState.isLoadingMore,
+        searchState.isSearchingRemote
+    ) {
         derivedStateOf {
             val total = gridState.layoutInfo.totalItemsCount
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 6 && lastVisible >= total - 4 && !searchState.isLoadingMore && !searchState.isSearchingRemote
+            searchState.query.trim().length >= 2 &&
+                results.size >= 4 &&
+                lastVisible >= total - 4 &&
+                !searchState.isLoadingMore &&
+                !searchState.isSearchingRemote
         }
     }
     LaunchedEffect(shouldAutoLoadMore) {
@@ -115,10 +150,15 @@ fun SearchScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Smart Search Input Bar
+        // Ambient Header + Mode Selector + Smart Search Bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(ext.ambientGlowEnd, ext.ambientGlowStart.copy(alpha = 0.08f), Color.Transparent)
+                    )
+                )
                 .padding(
                     start = adaptive.horizontalPadding,
                     end = adaptive.horizontalPadding,
@@ -126,22 +166,108 @@ fun SearchScreen(
                     bottom = 8.dp
                 )
         ) {
-            Text(
-                text = "Buscador Viral Inteligente",
-                style = MaterialTheme.typography.headlineSmall
-            )
-            Spacer(Modifier.height(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    Text(
+                        text = "Buscador Inteligente",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = "Busca por palabra, creador o #hashtag en las 4 redes",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Segmented Search Mode Selector (Todo / # Hashtags / Creadores)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SearchMode.entries.forEach { mode ->
+                    val selected = searchState.searchMode == mode
+                    val accent = when (mode) {
+                        SearchMode.ALL -> ext.accentPrimary
+                        SearchMode.HASHTAG -> ext.accentSecondary
+                        SearchMode.CREATOR -> ext.accentTertiary
+                    }
+                    val icon = when (mode) {
+                        SearchMode.ALL -> Icons.Rounded.Search
+                        SearchMode.HASHTAG -> Icons.Rounded.Tag
+                        SearchMode.CREATOR -> Icons.Rounded.AlternateEmail
+                    }
+                    val shape = RoundedCornerShape(12.dp)
+                    Surface(
+                        shape = shape,
+                        color = if (selected) accent else ext.cardElevated,
+                        border = BorderStroke(1.dp, if (selected) accent else ext.cardBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(shape)
+                            .tvFocusRing(shape = shape, focusColor = accent, animationsEnabled = preferences.animationsEnabled)
+                            .clickable { onSelectSearchMode(mode) }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (selected) (if (mode == SearchMode.HASHTAG) Color(0xFF062126) else Color.White) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = when (mode) {
+                                    SearchMode.ALL -> "Todo"
+                                    SearchMode.HASHTAG -> "Hashtags"
+                                    SearchMode.CREATOR -> "Creadores"
+                                },
+                                color = if (selected) (if (mode == SearchMode.HASHTAG) Color(0xFF062126) else Color.White) else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            val placeholderText = when (effectiveMode) {
+                SearchMode.HASHTAG -> "Escribe una palabra (ej: humor, memes, gatos)..."
+                SearchMode.CREATOR -> "Nombre o @usuario del creador..."
+                SearchMode.ALL -> "Palabra, #hashtag, creador o enlace..."
+            }
+            val focusedColor = when (effectiveMode) {
+                SearchMode.HASHTAG -> ext.accentSecondary
+                SearchMode.CREATOR -> ext.accentTertiary
+                SearchMode.ALL -> ext.accentPrimary
+            }
+
             OutlinedTextField(
                 value = searchState.query,
                 onValueChange = onQueryChange,
                 placeholder = {
-                    Text(
-                        text = "Busca creador, tema, #hashtag o pega un link...",
-                        maxLines = 1
-                    )
+                    Text(text = placeholderText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 },
                 leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = ext.accentPrimary)
+                    when (effectiveMode) {
+                        SearchMode.HASHTAG -> Icon(Icons.Rounded.Tag, contentDescription = null, tint = ext.accentSecondary)
+                        SearchMode.CREATOR -> Icon(Icons.Rounded.AlternateEmail, contentDescription = null, tint = ext.accentTertiary)
+                        SearchMode.ALL -> Icon(Icons.Rounded.Search, contentDescription = null, tint = ext.accentPrimary)
+                    }
                 },
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -158,20 +284,20 @@ fun SearchScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ext.accentPrimary,
-                    unfocusedBorderColor = ext.cardBorder,
+                    focusedBorderColor = focusedColor,
+                    unfocusedBorderColor = ext.cardBorderHighlight.copy(alpha = 0.7f),
                     focusedContainerColor = ext.cardElevated,
                     unfocusedContainerColor = ext.cardElevated
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(searchState.query) }),
+                keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(searchState.query, null) }),
                 modifier = Modifier.fillMaxWidth()
             )
         }
 
         if (searchState.isSearchingRemote) {
             LinearProgressIndicator(
-                color = ext.accentPrimary,
+                color = if (effectiveMode == SearchMode.HASHTAG) ext.accentSecondary else ext.accentPrimary,
                 trackColor = ext.subtleSurface,
                 modifier = Modifier.fillMaxWidth().height(3.dp)
             )
@@ -190,20 +316,69 @@ fun SearchScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Advanced Search Filter Bars
+            // Instant Autocomplete Suggestions Bar while typing
+            if (searchState.query.isNotBlank() && autocompleteSuggestions.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "autocomplete_row") {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(autocompleteSuggestions, key = { "ac_${it.mode}_${it.text}" }) { sug ->
+                            val isTag = sug.mode == SearchMode.HASHTAG
+                            val shape = RoundedCornerShape(12.dp)
+                            Surface(
+                                shape = shape,
+                                color = if (isTag) ext.accentSecondary.copy(alpha = 0.14f) else ext.cardElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isTag) ext.accentSecondary.copy(alpha = 0.45f) else ext.cardBorder
+                                ),
+                                modifier = Modifier
+                                    .clip(shape)
+                                    .tvFocusRing(shape = shape, animationsEnabled = preferences.animationsEnabled)
+                                    .clickable {
+                                        if (isTag) {
+                                            onHashtagClick(sug.text)
+                                        } else {
+                                            onSubmitQuery(sug.text, sug.mode)
+                                        }
+                                    }
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)) {
+                                    Text(
+                                        text = if (sug.mode == SearchMode.CREATOR) "@${sug.text}" else sug.text,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = if (isTag) ext.accentSecondary else MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    if (sug.subtitle.isNotBlank()) {
+                                        Text(
+                                            text = sug.subtitle,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Platform Hit Count Filter Pills
             item(span = { GridItemSpan(maxLineSpan) }, key = "search_filters") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         item {
                             ZumbidoFilterChip(
-                                label = "Todas las redes",
+                                label = "Todas (${results.size})",
                                 selected = searchState.selectedPlatform == null,
                                 onClick = { onSelectPlatform(null) }
                             )
                         }
                         items(Platform.entries) { p ->
+                            val c = platformCounts[p] ?: 0
                             ZumbidoFilterChip(
-                                label = p.displayName,
+                                label = if (searchState.query.isNotBlank()) "${p.displayName} ($c)" else p.displayName,
                                 selected = searchState.selectedPlatform == p,
                                 leadingIcon = platformIcon(p),
                                 accentOverride = Color(p.brandColorHex),
@@ -250,21 +425,22 @@ fun SearchScreen(
                 }
             }
 
-            // Recent Searches + Trending Suggestions when query is empty
+            // Recent Searches + Live #Hashtag Cloud + Suggestions when query is empty
             if (searchState.query.isBlank()) {
                 if (searchHistory.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "recent_history") {
-                        Column {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Búsquedas recientes", style = MaterialTheme.typography.titleSmall)
-                                }
+                                SectionHeader(
+                                    title = "Búsquedas recientes",
+                                    icon = Icons.Rounded.History,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 TextButton(onClick = onClearHistory) {
                                     Text("Borrar todo", color = ext.accentPrimary)
                                 }
@@ -274,21 +450,29 @@ fun SearchScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 searchHistory.forEach { term ->
+                                    val isTag = term.startsWith("#")
                                     val shape = RoundedCornerShape(99.dp)
                                     Surface(
                                         shape = shape,
-                                        color = ext.subtleSurface,
-                                        border = BorderStroke(1.dp, ext.cardBorder),
+                                        color = if (isTag) ext.accentSecondary.copy(alpha = 0.14f) else ext.subtleSurface,
+                                        border = BorderStroke(1.dp, if (isTag) ext.accentSecondary.copy(alpha = 0.45f) else ext.cardBorder),
                                         modifier = Modifier
                                             .clip(shape)
                                             .tvFocusRing(shape = shape)
-                                            .clickable { onSubmitQuery(term) }
+                                            .clickable {
+                                                if (isTag) onHashtagClick(term)
+                                                else onSubmitQuery(term, null)
+                                            }
                                     ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
                                         ) {
-                                            Text(term, style = MaterialTheme.typography.labelLarge)
+                                            Text(
+                                                text = term,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = if (isTag) ext.accentSecondary else MaterialTheme.colorScheme.onSurface
+                                            )
                                             Spacer(Modifier.width(4.dp))
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
@@ -305,14 +489,39 @@ fun SearchScreen(
                     }
                 }
 
-                item(span = { GridItemSpan(maxLineSpan) }, key = "trending_suggestions") {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, tint = ext.accentPrimary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Tendencias en español", style = MaterialTheme.typography.titleSmall)
+                // Cross-platform Live Trending #Hashtags Cloud
+                item(span = { GridItemSpan(maxLineSpan) }, key = "hashtag_cloud") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionHeader(
+                            title = "Nube de #Hashtags Virales",
+                            icon = Icons.Rounded.Tag,
+                            tint = ext.accentSecondary,
+                            trailingText = "Las 4 redes"
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            trendingHashtags.forEach { trend ->
+                                HashtagChip(
+                                    tag = trend.tag,
+                                    count = trend.count,
+                                    platforms = trend.platforms,
+                                    animationsEnabled = preferences.animationsEnabled,
+                                    onClick = { onHashtagClick(trend.tag) }
+                                )
+                            }
                         }
-                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+
+                item(span = { GridItemSpan(maxLineSpan) }, key = "trending_suggestions") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionHeader(
+                            title = "Búsquedas populares",
+                            icon = Icons.AutoMirrored.Rounded.TrendingUp,
+                            tint = ext.accentPrimary
+                        )
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -321,7 +530,7 @@ fun SearchScreen(
                                 ZumbidoFilterChip(
                                     label = suggestion,
                                     selected = false,
-                                    onClick = { onSubmitQuery(suggestion) }
+                                    onClick = { onSubmitQuery(suggestion, SearchMode.ALL) }
                                 )
                             }
                         }
@@ -329,37 +538,95 @@ fun SearchScreen(
                 }
             }
 
-            // Result count header
+            // Active query & mode summary header
             item(span = { GridItemSpan(maxLineSpan) }, key = "result_count") {
-                Text(
-                    text = if (searchState.query.isBlank()) {
-                        "Explorar resultados (${results.size})"
-                    } else {
-                        "${results.size} resultados para \"${searchState.query}\""
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                val activeLabel = when {
+                    searchState.query.isBlank() -> "Explorar catálogo (${results.size})"
+                    effectiveMode == SearchMode.HASHTAG ->
+                        "${results.size} videos para #${Formatters.normalizeTagSlug(searchState.query)} en las 4 redes"
+                    effectiveMode == SearchMode.CREATOR ->
+                        "${results.size} videos del creador \"${searchState.query}\""
+                    else -> "${results.size} resultados para \"${searchState.query}\""
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = activeLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = if (effectiveMode == SearchMode.HASHTAG && searchState.query.isNotBlank()) ext.accentSecondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (searchState.query.isNotBlank() && effectiveMode != SearchMode.HASHTAG) {
+                        TextButton(onClick = { onHashtagClick(searchState.query) }) {
+                            Text("Buscar como #tag", color = ext.accentSecondary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
 
-            if (results.isEmpty() && !searchState.isSearchingRemote) {
+            if (searchState.isSearchingRemote && results.isEmpty()) {
+                items(count = if (columns == 1) 2 else 4, key = { "sr_shimmer_$it" }) {
+                    ShimmerVideoCardPlaceholder()
+                }
+            } else if (results.isEmpty() && !searchState.isSearchingRemote) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "no_results") {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxWidth().padding(32.dp)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = ext.cardElevated,
+                        border = BorderStroke(1.dp, ext.cardBorder),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(28.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(ext.accentPrimary.copy(alpha = 0.14f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SearchOff,
+                                    contentDescription = null,
+                                    tint = ext.accentPrimary,
+                                    modifier = Modifier.size(30.dp)
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "No encontramos coincidencias exactas",
+                                text = "Sin coincidencias exactas",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Intenta con otras palabras clave o quita algún filtro de plataforma o duración.",
+                                text = "Prueba buscando como #hashtag en las 4 plataformas o quita algún filtro.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            Spacer(Modifier.height(16.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(onClick = onClearFilters, shape = RoundedCornerShape(12.dp)) {
+                                    Text("Quitar filtros")
+                                }
+                                if (searchState.query.isNotBlank()) {
+                                    Button(
+                                        onClick = { onHashtagClick(searchState.query) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = ext.accentSecondary,
+                                            contentColor = Color(0xFF062126)
+                                        )
+                                    ) {
+                                        Text("Buscar #${Formatters.normalizeTagSlug(searchState.query)}", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -368,6 +635,8 @@ fun SearchScreen(
                     if (preferences.layoutStyle == LayoutStyle.COMPACT_GRID) {
                         CompactGridVideoCard(
                             video = video,
+                            isFavorite = favoriteIds.contains(video.id),
+                            isDownloaded = downloadedIds.contains(video.id),
                             badgeStyle = preferences.badgeStyle,
                             showViralScore = preferences.showViralScore,
                             animationsEnabled = preferences.animationsEnabled,
@@ -377,6 +646,7 @@ fun SearchScreen(
                         ViralVideoCard(
                             video = video,
                             isFavorite = favoriteIds.contains(video.id),
+                            isDownloaded = downloadedIds.contains(video.id),
                             badgeStyle = preferences.badgeStyle,
                             showViralScore = preferences.showViralScore,
                             compactMetrics = preferences.compactMetrics,
@@ -384,7 +654,8 @@ fun SearchScreen(
                             onClick = { onOpenVideo(video) },
                             onToggleFavorite = { onToggleFavorite(video) },
                             onDownload = { onDownloadVideo(video) },
-                            onShare = { onShareVideo(video) }
+                            onShare = { onShareVideo(video) },
+                            onHashtagClick = onHashtagClick
                         )
                     }
                 }
