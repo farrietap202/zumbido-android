@@ -75,7 +75,7 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("Inicio", Icons.Rounded.Home),
     ZAPPING("Zapping", Icons.Rounded.Bolt),
     SEARCH("Buscar", Icons.Rounded.Search),
-    SAVED("Guardados", Icons.Rounded.Bookmark),
+    SAVED("Favoritos", Icons.Rounded.Bookmark),
     SETTINGS("Ajustes", Icons.Rounded.Settings)
 }
 
@@ -339,7 +339,14 @@ private fun ZumbidoAppRoot(
                                     selected = selected,
                                     onClick = { currentTab = tab },
                                     icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label, maxLines = 1) },
+                                    label = {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = Color.White,
                                         selectedTextColor = ext.accentPrimary,

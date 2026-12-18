@@ -26,11 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -283,7 +283,7 @@ fun SearchScreen(
                 item(span = { GridItemSpan(maxLineSpan) }, key = "trending_suggestions") {
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.TrendingUp, null, tint = ext.accentPrimary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.AutoMirrored.Rounded.TrendingUp, null, tint = ext.accentPrimary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Tendencias en español", style = MaterialTheme.typography.titleSmall)
                         }

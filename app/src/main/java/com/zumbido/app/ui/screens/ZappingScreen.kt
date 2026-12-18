@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -155,9 +157,10 @@ fun ZappingScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
+                        .statusBarsPadding()
                         .padding(
                             horizontal = adaptive.horizontalPadding,
-                            vertical = 14.dp + adaptive.verticalSafePadding
+                            vertical = 12.dp + adaptive.verticalSafePadding
                         )
                 ) {
                     Row(
@@ -209,7 +212,8 @@ fun ZappingScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = adaptive.horizontalPadding, bottom = 36.dp)
+                        .navigationBarsPadding()
+                        .padding(end = adaptive.horizontalPadding, bottom = 28.dp)
                 ) {
                     ZappingMetricPill(
                         icon = Icons.Rounded.Visibility,
@@ -268,12 +272,13 @@ fun ZappingScreen(
                     }
                 }
 
-                // Bottom-Left Video Info + CTA
+                // Bottom-Left Video Info + CTA (strict right clearance so text never overlaps metrics rail)
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .fillMaxWidth(0.76f)
-                        .padding(start = adaptive.horizontalPadding, bottom = 28.dp)
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(start = adaptive.horizontalPadding, end = 88.dp, bottom = 24.dp)
                 ) {
                     Text(
                         text = "${video.category.emoji} ${video.category.displayName} · ${Formatters.formatDuration(video.durationSeconds)}",

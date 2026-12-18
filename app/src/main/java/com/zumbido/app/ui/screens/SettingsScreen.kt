@@ -323,20 +323,20 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = onClearCaches,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).tvFocusRing(shape = RoundedCornerShape(12.dp))
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).tvFocusRing(shape = RoundedCornerShape(14.dp))
                     ) {
-                        Text("Limpiar caché")
+                        Text("Limpiar caché", maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onClearHistory,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).tvFocusRing(shape = RoundedCornerShape(12.dp))
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).tvFocusRing(shape = RoundedCornerShape(14.dp))
                     ) {
-                        Text("Borrar historial")
+                        Text("Borrar historial", maxLines = 1)
                     }
                 }
             }
@@ -357,25 +357,25 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(
                         onClick = onOpenGitHub,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).tvFocusRing(shape = RoundedCornerShape(12.dp))
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).tvFocusRing(shape = RoundedCornerShape(14.dp))
                     ) {
                         Icon(Icons.Rounded.OpenInBrowser, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("GitHub Público")
+                        Text("GitHub", maxLines = 1)
                     }
                     Button(
                         onClick = onRequestExit,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = ext.dangerRed),
-                        modifier = Modifier.weight(1f).tvFocusRing(shape = RoundedCornerShape(12.dp))
+                        modifier = Modifier.weight(1f).height(48.dp).tvFocusRing(shape = RoundedCornerShape(14.dp))
                     ) {
                         Icon(Icons.Rounded.PowerSettingsNew, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Salir de la app", fontWeight = FontWeight.Bold)
+                        Text("Salir", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }

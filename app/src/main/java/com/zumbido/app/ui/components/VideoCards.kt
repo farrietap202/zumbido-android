@@ -169,8 +169,8 @@ fun ViralVideoCard(
                 }
             }
 
-            // Metadata content
-            Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 11.dp)) {
+            // Metadata content with generous spacing and comfortable touch targets
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Text(
                     text = video.title,
                     style = MaterialTheme.typography.titleMedium,
@@ -178,10 +178,9 @@ fun ViralVideoCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -192,31 +191,41 @@ fun ViralVideoCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                            contentDescription = "Guardar",
-                            tint = if (isFavorite) ext.accentPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    Spacer(Modifier.width(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
+                                .background(ext.subtleSurface)
                                 .clickable(onClick = onToggleFavorite)
-                                .padding(2.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = "Compartir",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                contentDescription = "Guardar",
+                                tint = if (isFavorite) ext.accentPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(22.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
+                                .background(ext.subtleSurface)
                                 .clickable(onClick = onShare)
-                                .padding(2.dp)
-                        )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Compartir",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 MetricsRow(
                     views = video.views,
                     likes = video.likes,
@@ -285,7 +294,7 @@ fun CompactGridVideoCard(
                     ViralScorePill(
                         score = video.viralScore,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
+                            .align(Alignment.BottomStart)
                             .padding(7.dp)
                     )
                 }

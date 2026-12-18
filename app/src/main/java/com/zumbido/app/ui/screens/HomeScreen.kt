@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -50,12 +51,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.LayoutStyle
 import com.zumbido.app.model.Platform
 import com.zumbido.app.model.SortMode
-import com.zumbido.app.model.ThemeMode
 import com.zumbido.app.model.UserPreferences
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
@@ -97,17 +98,17 @@ fun HomeScreen(
     var regionMenuExpanded by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Branded Top Bar
+        // Spacious Branded Top Bar (never crowded on narrow phones)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
                     start = adaptive.horizontalPadding,
                     end = adaptive.horizontalPadding,
-                    top = 10.dp + adaptive.verticalSafePadding,
-                    bottom = 8.dp
+                    top = 12.dp + adaptive.verticalSafePadding,
+                    bottom = 10.dp
                 )
         ) {
             ZumbidoLogoBadge(
@@ -115,65 +116,25 @@ fun HomeScreen(
                 showWordmark = true
             )
             Spacer(Modifier.weight(1f))
-
-            // Region picker pill
-            Box {
-                val pillShape = RoundedCornerShape(99.dp)
-                Surface(
-                    shape = pillShape,
-                    color = ext.subtleSurface,
-                    border = BorderStroke(1.dp, ext.cardBorder),
-                    modifier = Modifier
-                        .clip(pillShape)
-                        .tvFocusRing(shape = pillShape, animationsEnabled = preferences.animationsEnabled)
-                        .clickable { regionMenuExpanded = true }
-                ) {
-                    Text(
-                        text = "${preferences.region.flag} ${if (adaptive.screenWidthDp >= 480) preferences.region.displayName else preferences.region.countryCode}",
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
-                    )
-                }
-                DropdownMenu(
-                    expanded = regionMenuExpanded,
-                    onDismissRequest = { regionMenuExpanded = false }
-                ) {
-                    HispanicRegion.entries.forEach { region ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "${region.flag}  ${region.displayName}",
-                                    fontWeight = if (region == preferences.region) FontWeight.Bold else FontWeight.Normal
-                                )
-                            },
-                            onClick = {
-                                regionMenuExpanded = false
-                                onSelectRegion(region)
-                            }
-                        )
-                    }
-                }
-            }
-
             ActionCircleButton(
                 icon = Icons.Rounded.Link,
                 contentDescription = "Pegar enlace viral",
                 onClick = onOpenImportUrl,
-                size = 38.dp,
+                size = 40.dp,
                 animationsEnabled = preferences.animationsEnabled
             )
             ActionCircleButton(
                 icon = if (ext.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                contentDescription = "Cambiar modo claro/oscuro",
+                contentDescription = "Cambiar tema claro/oscuro",
                 onClick = onQuickToggleTheme,
-                size = 38.dp,
+                size = 40.dp,
                 animationsEnabled = preferences.animationsEnabled
             )
             ActionCircleButton(
                 icon = Icons.Rounded.Refresh,
                 contentDescription = "Actualizar virales",
                 onClick = onRefresh,
-                size = 38.dp,
+                size = 40.dp,
                 animationsEnabled = preferences.animationsEnabled
             )
         }
@@ -193,76 +154,136 @@ fun HomeScreen(
             contentPadding = PaddingValues(
                 start = adaptive.horizontalPadding,
                 end = adaptive.horizontalPadding,
-                top = 6.dp,
-                bottom = 28.dp
+                top = 8.dp,
+                bottom = 32.dp
             ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Ruleta Viral + Quick Shuffle Hero Banner
+            // Spacious Quick Actions Row: Region + Ruleta Viral + Mezclar
             item(span = { GridItemSpan(maxLineSpan) }, key = "hero_actions") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    val shape = RoundedCornerShape(16.dp)
+                    val actionShape = RoundedCornerShape(14.dp)
+
+                    // Region Dropdown Button
+                    Box(modifier = Modifier.weight(0.95f)) {
+                        Surface(
+                            shape = actionShape,
+                            color = ext.subtleSurface,
+                            border = BorderStroke(1.dp, ext.cardBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(actionShape)
+                                .tvFocusRing(shape = actionShape, animationsEnabled = preferences.animationsEnabled)
+                                .clickable { regionMenuExpanded = true }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 10.dp)
+                            ) {
+                                Text(
+                                    text = "${preferences.region.flag} ${if (preferences.region == HispanicRegion.ALL_HISPANIC) "Hispano" else preferences.region.displayName}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    contentDescription = "Elegir región",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        DropdownMenu(
+                            expanded = regionMenuExpanded,
+                            onDismissRequest = { regionMenuExpanded = false }
+                        ) {
+                            HispanicRegion.entries.forEach { region ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "${region.flag}  ${region.displayName}",
+                                            fontWeight = if (region == preferences.region) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    onClick = {
+                                        regionMenuExpanded = false
+                                        onSelectRegion(region)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    // Ruleta Viral CTA
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center,
                         modifier = Modifier
-                            .weight(1.25f)
-                            .clip(shape)
+                            .weight(1.15f)
+                            .height(46.dp)
+                            .clip(actionShape)
                             .background(
-                                Brush.horizontalGradient(
-                                    listOf(ext.accentPrimary, ext.accentTertiary)
-                                )
+                                Brush.horizontalGradient(listOf(ext.accentPrimary, ext.accentTertiary))
                             )
-                            .tvFocusRing(shape = shape, animationsEnabled = preferences.animationsEnabled)
+                            .tvFocusRing(shape = actionShape, animationsEnabled = preferences.animationsEnabled)
                             .clickable(onClick = onSurpriseMe)
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .padding(horizontal = 12.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Casino,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Ruleta Viral · Sorpréndeme",
+                            text = "Ruleta Viral",
                             color = Color.White,
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
 
+                    // Mezclar Aleatorio CTA
                     Surface(
-                        shape = shape,
+                        shape = actionShape,
                         color = ext.subtleSurface,
                         border = BorderStroke(1.dp, ext.cardBorder),
                         modifier = Modifier
-                            .weight(0.75f)
-                            .clip(shape)
-                            .tvFocusRing(shape = shape, animationsEnabled = preferences.animationsEnabled)
+                            .weight(0.9f)
+                            .height(46.dp)
+                            .clip(actionShape)
+                            .tvFocusRing(shape = actionShape, animationsEnabled = preferences.animationsEnabled)
                             .clickable(onClick = onReshuffle)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
                                 contentDescription = "Mezclar todo",
                                 tint = ext.accentSecondary,
-                                modifier = Modifier.size(19.dp)
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(5.dp))
                             Text(
                                 text = "Mezclar",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -272,11 +293,8 @@ fun HomeScreen(
             // Top 10 Virales del Momento Carousel
             if (topTrending.isNotEmpty() && homeState.selectedPlatform == null && homeState.selectedCategory == VideoCategory.ALL) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "top_trending_section") {
-                    Column {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.LocalFireDepartment,
                                 contentDescription = null,
@@ -289,9 +307,7 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold)
                             )
                         }
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(topTrending, key = { _, v -> "top_${v.id}" }) { idx, video ->
                                 TrendingRankCard(
                                     video = video,
@@ -306,10 +322,10 @@ fun HomeScreen(
                 }
             }
 
-            // Platform Filter Row (Todas + TikTok + Instagram + YouTube + Facebook)
+            // Clearly Separated Filter Rows (Platforms, Categories, Sort)
             item(span = { GridItemSpan(maxLineSpan) }, key = "platform_filters") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         item {
                             val totalCount = homeState.allVideos.size
                             ZumbidoFilterChip(
@@ -334,8 +350,7 @@ fun HomeScreen(
                         }
                     }
 
-                    // Category Filter Row
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         items(VideoCategory.entries) { cat ->
                             ZumbidoFilterChip(
                                 label = "${cat.emoji} ${cat.displayName}",
@@ -347,8 +362,7 @@ fun HomeScreen(
                         }
                     }
 
-                    // Sort / Shuffle Mode Bar
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         items(SortMode.entries) { mode ->
                             val prefix = when (mode) {
                                 SortMode.RANDOM -> "🎲 "
@@ -369,16 +383,22 @@ fun HomeScreen(
                 }
             }
 
-            // Loading or Empty state
-            if (homeState.isLoading && filteredVideos.isEmpty()) {
+            // Loading / Empty / Content
+            if ((homeState.isLoading || homeState.isRefreshing) && filteredVideos.isEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 48.dp)
                     ) {
                         CircularProgressIndicator(color = ext.accentPrimary)
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "Cargando videos reales de las 4 redes...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             } else if (filteredVideos.isEmpty()) {
@@ -399,19 +419,26 @@ fun HomeScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "Prueba cambiando la categoría o tocando \"Todas\" para mezclar las 4 redes.",
+                                text = "Toca Actualizar o cambia de categoría para cargar más virales.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(Modifier.height(14.dp))
-                            ZumbidoFilterChip(
-                                label = "Mostrar todos los virales",
-                                selected = true,
-                                onClick = {
-                                    onSelectPlatform(null)
-                                    onSelectCategory(VideoCategory.ALL)
-                                }
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                ZumbidoFilterChip(
+                                    label = "Ver todas",
+                                    selected = true,
+                                    onClick = {
+                                        onSelectPlatform(null)
+                                        onSelectCategory(VideoCategory.ALL)
+                                    }
+                                )
+                                ZumbidoFilterChip(
+                                    label = "Actualizar",
+                                    selected = false,
+                                    onClick = onRefresh
+                                )
+                            }
                         }
                     }
                 }

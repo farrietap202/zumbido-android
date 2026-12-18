@@ -63,6 +63,7 @@ data class AdaptiveUiInfo(
     }
 }
 
+@Suppress("DEPRECATION")
 fun isAndroidTvDevice(context: Context): Boolean {
     val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
     if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) return true

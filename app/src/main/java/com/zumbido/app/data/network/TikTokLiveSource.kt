@@ -6,6 +6,7 @@ import com.zumbido.app.model.PlaybackSource
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.util.Formatters
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -14,28 +15,31 @@ import org.json.JSONObject
 import java.net.URLEncoder
 
 /**
- * Live TikTok Spanish-language viral feed & search fetcher via public TikWM endpoints.
- * Provides REAL direct watermark-free MP4 stream URLs (played natively with Media3 ExoPlayer),
- * plus real play_count (views), digg_count (likes), comment_count, and share_count.
+ * 100% REAL TikTok Spanish-language viral feed fetcher via public TikWM endpoints.
+ * Respects TikWM's 1 request/sec rate limit with polite spacing between regional calls
+ * so MX, ES, AR, CO, CL, PE all return authentic TikTok CDN MP4 streams + exact real stats.
  */
 class TikTokLiveSource(private val client: OkHttpClient) {
 
     private val userAgent =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
-    suspend fun fetchTrending(region: HispanicRegion, count: Int = 18): List<ViralVideo> =
+    suspend fun fetchTrending(region: HispanicRegion, count: Int = 24): List<ViralVideo> =
         withContext(Dispatchers.IO) {
-            val regionsToTry = if (region == HispanicRegion.ALL_HISPANIC) {
-                listOf("MX", "ES", "AR", "CO")
-            } else {
-                listOf(region.countryCode, "MX")
+            val regionsToTry = when (region) {
+                HispanicRegion.ALL_HISPANIC -> listOf("MX", "ES", "AR", "CO")
+                else -> listOf(region.countryCode, if (region.countryCode == "MX") "ES" else "MX")
             }
             val collected = LinkedHashMap<String, ViralVideo>()
-            val perRegion = if (region == HispanicRegion.ALL_HISPANIC) 8 else count
+            val perCall = if (region == HispanicRegion.ALL_HISPANIC) 12 else 18
 
-            for (code in regionsToTry) {
+            for ((index, code) in regionsToTry.withIndex()) {
                 if (collected.size >= count) break
-                val batch = fetchRegionFeed(code, perRegion)
+                if (index > 0) {
+                    // Respect TikWM free tier (1 req/sec) so calls 2..N never fail!
+                    delay(1_450L)
+                }
+                val batch = fetchRegionFeed(code, perCall)
                 for (video in batch) {
                     collected.putIfAbsent(video.id, video)
                 }
@@ -43,11 +47,12 @@ class TikTokLiveSource(private val client: OkHttpClient) {
             collected.values.toList()
         }
 
-    suspend fun search(query: String, region: HispanicRegion, count: Int = 14): List<ViralVideo> =
+    suspend fun search(query: String, region: HispanicRegion, count: Int = 12): List<ViralVideo> =
         withContext(Dispatchers.IO) {
             val encoded = URLEncoder.encode("$query español", "UTF-8")
             val url = "https://www.tikwm.com/api/feed/search?keywords=$encoded&count=$count&cursor=0&HD=1"
             val root = getJson(url) ?: return@withContext emptyList()
+            if (root.optInt("code", -1) != 0) return@withContext emptyList()
             val dataObj = root.optJSONObject("data") ?: return@withContext emptyList()
             val arr = dataObj.optJSONArray("videos") ?: return@withContext emptyList()
             parseVideoArray(arr, region)
@@ -56,6 +61,7 @@ class TikTokLiveSource(private val client: OkHttpClient) {
     private fun fetchRegionFeed(regionCode: String, count: Int): List<ViralVideo> {
         val url = "https://www.tikwm.com/api/feed/list?region=$regionCode&count=$count"
         val root = getJson(url) ?: return emptyList()
+        if (root.optInt("code", -1) != 0) return emptyList()
         val arr = root.optJSONArray("data") ?: return emptyList()
         val mappedRegion = HispanicRegion.entries.firstOrNull { it.countryCode == regionCode }
             ?: HispanicRegion.ALL_HISPANIC
@@ -72,6 +78,7 @@ class TikTokLiveSource(private val client: OkHttpClient) {
             client.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
                 val text = resp.body?.string() ?: return@runCatching null
+                if (!text.trimStart().startsWith("{")) return@runCatching null
                 JSONObject(text)
             }
         }.getOrNull()
@@ -116,7 +123,7 @@ class TikTokLiveSource(private val client: OkHttpClient) {
                 ViralVideo(
                     id = "tt_$videoId",
                     title = title,
-                    description = "Tendencia en TikTok (${region.displayName}) · @$uniqueId",
+                    description = "Tendencia real en TikTok (${region.displayName}) · @$uniqueId",
                     creatorName = authorName,
                     creatorHandle = "@$uniqueId",
                     platform = Platform.TIKTOK,

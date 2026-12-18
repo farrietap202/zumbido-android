@@ -151,7 +151,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun computeCacheSizeBytes(): Long = withContext(Dispatchers.IO) {
         fun folderSize(dir: File?): Long {
             if (dir == null || !dir.exists()) return 0L
-            return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            return runCatching {
+                dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            }.getOrDefault(0L)
         }
         folderSize(context.cacheDir) + folderSize(context.externalCacheDir)
     }

@@ -43,15 +43,20 @@ class SearchAndFormattersTest {
     @Test
     fun platformAndSortFilters_workAccurately() {
         val seed = CuratedHispanicSeed.initialCatalog
-        val onlyIg = SearchEngine.filterAndRank(seed, platform = Platform.INSTAGRAM)
-        assertTrue(onlyIg.isNotEmpty())
-        assertTrue(onlyIg.all { it.platform == Platform.INSTAGRAM })
+        val onlyYt = SearchEngine.filterAndRank(seed, platform = Platform.YOUTUBE)
+        assertEquals(seed.size, onlyYt.size)
+        assertTrue(onlyYt.all { it.platform == Platform.YOUTUBE })
+
+        // Ensure no YouTube video is disguised as TikTok, Instagram, or Facebook in the seed
+        assertTrue(SearchEngine.filterAndRank(seed, platform = Platform.TIKTOK).isEmpty())
+        assertTrue(SearchEngine.filterAndRank(seed, platform = Platform.INSTAGRAM).isEmpty())
+        assertTrue(SearchEngine.filterAndRank(seed, platform = Platform.FACEBOOK).isEmpty())
 
         val sortedByLikes = SearchEngine.filterAndRank(seed, sortMode = SortMode.MOST_LIKED)
         assertTrue(sortedByLikes.first().likes >= sortedByLikes.last().likes)
 
-        val shortOnly = SearchEngine.filterAndRank(seed, durationFilter = DurationFilter.MEDIUM)
-        assertTrue(shortOnly.isNotEmpty())
+        val mediumOnly = SearchEngine.filterAndRank(seed, durationFilter = DurationFilter.MEDIUM)
+        assertTrue(mediumOnly.isNotEmpty())
     }
 
     @Test
