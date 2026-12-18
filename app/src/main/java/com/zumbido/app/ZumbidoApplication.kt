@@ -1,0 +1,58 @@
+package com.zumbido.app
+
+import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import coil.request.CachePolicy
+import com.zumbido.app.data.SettingsRepository
+import com.zumbido.app.data.ViralRepository
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+class ZumbidoApplication : Application(), ImageLoaderFactory {
+
+    lateinit var okHttpClient: OkHttpClient
+        private set
+    lateinit var settingsRepository: SettingsRepository
+        private set
+    lateinit var viralRepository: ViralRepository
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        okHttpClient = OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(8, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+
+        settingsRepository = SettingsRepository(applicationContext)
+        viralRepository = ViralRepository(okHttpClient, settingsRepository)
+    }
+
+    override fun newImageLoader(): ImageLoader {
+        return ImageLoader.Builder(this)
+            .okHttpClient(okHttpClient)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.22)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("zumbido_img_cache"))
+                    .maxSizeBytes(96L * 1024L * 1024L)
+                    .build()
+            }
+            .crossfade(220)
+            .respectCacheHeaders(false)
+            .build()
+    }
+}

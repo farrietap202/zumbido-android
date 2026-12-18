@@ -1,0 +1,378 @@
+package com.zumbido.app.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.zumbido.app.ZumbidoApplication
+import com.zumbido.app.data.SearchEngine
+import com.zumbido.app.model.DurationFilter
+import com.zumbido.app.model.HispanicRegion
+import com.zumbido.app.model.Platform
+import com.zumbido.app.model.SortMode
+import com.zumbido.app.model.UserPreferences
+import com.zumbido.app.model.VideoCategory
+import com.zumbido.app.model.ViralVideo
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class HomeUiState(
+    val allVideos: List<ViralVideo> = emptyList(),
+    val selectedPlatform: Platform? = null,
+    val selectedCategory: VideoCategory = VideoCategory.ALL,
+    val sortMode: SortMode = SortMode.RANDOM,
+    val shuffleSeed: Long = System.currentTimeMillis(),
+    val isLoading: Boolean = true,
+    val isRefreshing: Boolean = false,
+    val statusBanner: String? = null
+)
+
+data class SearchUiState(
+    val query: String = "",
+    val selectedPlatform: Platform? = null,
+    val selectedCategory: VideoCategory = VideoCategory.ALL,
+    val durationFilter: DurationFilter = DurationFilter.ANY,
+    val sortMode: SortMode = SortMode.MOST_VIRAL,
+    val remoteResults: List<ViralVideo> = emptyList(),
+    val isSearchingRemote: Boolean = false
+)
+
+class ZumbidoViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as ZumbidoApplication
+    private val settingsRepo = app.settingsRepository
+    private val viralRepo = app.viralRepository
+
+    val preferences: StateFlow<UserPreferences> = settingsRepo.preferencesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
+
+    val favorites: StateFlow<List<ViralVideo>> = settingsRepo.favoritesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val history: StateFlow<List<ViralVideo>> = settingsRepo.historyFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val searchHistory: StateFlow<List<String>> = settingsRepo.searchHistoryFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _homeState = MutableStateFlow(HomeUiState())
+    val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
+
+    private val _searchState = MutableStateFlow(SearchUiState())
+    val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
+
+    private val _activeVideo = MutableStateFlow<ViralVideo?>(null)
+    val activeVideo: StateFlow<ViralVideo?> = _activeVideo.asStateFlow()
+
+    private val _cacheSizeBytes = MutableStateFlow(0L)
+    val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private val _sleepTimerExpired = MutableStateFlow(false)
+    val sleepTimerExpired: StateFlow<Boolean> = _sleepTimerExpired.asStateFlow()
+
+    private var searchDebounceJob: Job? = null
+    private var sleepTimerJob: Job? = null
+
+    val filteredHomeVideos: StateFlow<List<ViralVideo>> = _homeState
+        .combine(preferences) { home, _ ->
+            SearchEngine.filterAndRank(
+                videos = home.allVideos,
+                platform = home.selectedPlatform,
+                category = home.selectedCategory,
+                sortMode = home.sortMode,
+                shuffleSeed = home.shuffleSeed
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val topTrendingVideos: StateFlow<List<ViralVideo>> = _homeState
+        .combine(preferences) { home, _ ->
+            home.allVideos
+                .sortedWith(compareByDescending<ViralVideo> { it.viralScore }.thenByDescending { it.views })
+                .take(10)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val searchResults: StateFlow<List<ViralVideo>> = combine(
+        _searchState,
+        _homeState
+    ) { search, home ->
+        val pool = LinkedHashMap<String, ViralVideo>()
+        search.remoteResults.forEach { pool[it.id] = it }
+        home.allVideos.forEach { pool.putIfAbsent(it.id, it) }
+
+        SearchEngine.filterAndRank(
+            videos = pool.values.toList(),
+            query = search.query,
+            platform = search.selectedPlatform,
+            category = search.selectedCategory,
+            durationFilter = search.durationFilter,
+            sortMode = search.sortMode
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    init {
+        viewModelScope.launch {
+            val initialPrefs = settingsRepo.preferencesFlow.first()
+            val instant = viralRepo.loadInitialInstantFeed()
+            _homeState.update {
+                it.copy(
+                    allVideos = instant,
+                    sortMode = initialPrefs.defaultSortMode,
+                    isLoading = false
+                )
+            }
+            refreshFeed(initialPrefs.region, silent = false)
+            refreshCacheSize()
+            if (initialPrefs.sleepTimerMinutes > 0) {
+                armSleepTimer(initialPrefs.sleepTimerMinutes)
+            }
+        }
+    }
+
+    fun refreshFeed(region: HispanicRegion = preferences.value.region, silent: Boolean = false) {
+        viewModelScope.launch {
+            if (!silent) {
+                _homeState.update { it.copy(isRefreshing = true, statusBanner = "Actualizando virales en vivo...") }
+            }
+            val live = runCatching { viralRepo.fetchLiveViralFeed(region) }.getOrDefault(emptyList())
+            _homeState.update { state ->
+                val merged = if (live.isNotEmpty()) live else state.allVideos
+                state.copy(
+                    allVideos = merged,
+                    isLoading = false,
+                    isRefreshing = false,
+                    shuffleSeed = System.currentTimeMillis(),
+                    statusBanner = null
+                )
+            }
+            refreshCacheSize()
+        }
+    }
+
+    fun selectPlatform(platform: Platform?) {
+        _homeState.update { it.copy(selectedPlatform = platform) }
+    }
+
+    fun selectCategory(category: VideoCategory) {
+        _homeState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun selectSortMode(mode: SortMode) {
+        _homeState.update {
+            it.copy(
+                sortMode = mode,
+                shuffleSeed = if (mode == SortMode.RANDOM) System.currentTimeMillis() else it.shuffleSeed
+            )
+        }
+    }
+
+    fun reshuffleNow() {
+        _homeState.update {
+            it.copy(
+                sortMode = SortMode.RANDOM,
+                shuffleSeed = System.nanoTime()
+            )
+        }
+        showToast("Mezcla aleatoria actualizada")
+    }
+
+    fun openSurpriseVideo() {
+        val pool = filteredHomeVideos.value.ifEmpty { _homeState.value.allVideos }
+        if (pool.isNotEmpty()) {
+            val picked = pool.random()
+            openVideo(picked)
+            showToast("Ruleta Viral · ${picked.platform.displayName}")
+        }
+    }
+
+    fun openVideo(video: ViralVideo) {
+        _activeVideo.value = video
+        viewModelScope.launch {
+            settingsRepo.recordWatchHistory(video)
+        }
+    }
+
+    fun closePlayer() {
+        _activeVideo.value = null
+    }
+
+    fun playNextFromPool(current: ViralVideo, random: Boolean = false) {
+        val pool = filteredHomeVideos.value.ifEmpty { _homeState.value.allVideos }
+        if (pool.isEmpty()) return
+        val next = if (random) {
+            pool.filterNot { it.id == current.id }.randomOrNull() ?: pool.first()
+        } else {
+            val idx = pool.indexOfFirst { it.id == current.id }
+            if (idx >= 0 && idx + 1 < pool.size) pool[idx + 1] else pool.first()
+        }
+        openVideo(next)
+    }
+
+    fun toggleFavorite(video: ViralVideo) {
+        viewModelScope.launch {
+            val added = settingsRepo.toggleFavorite(video)
+            showToast(if (added) "Guardado en Favoritos" else "Quitado de Favoritos")
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchState.update { it.copy(query = query) }
+        searchDebounceJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            _searchState.update { it.copy(remoteResults = emptyList(), isSearchingRemote = false) }
+            return
+        }
+        searchDebounceJob = viewModelScope.launch {
+            delay(320L)
+            executeLiveSearch(trimmed)
+        }
+    }
+
+    fun submitSearch(query: String = _searchState.value.query) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return
+        _searchState.update { it.copy(query = trimmed) }
+        searchDebounceJob?.cancel()
+        viewModelScope.launch {
+            settingsRepo.addSearchQuery(trimmed)
+            executeLiveSearch(trimmed)
+        }
+    }
+
+    private suspend fun executeLiveSearch(query: String) {
+        _searchState.update { it.copy(isSearchingRemote = true) }
+        val remote = runCatching {
+            viralRepo.searchLiveAcrossPlatforms(
+                query = query,
+                region = preferences.value.region,
+                platformFilter = _searchState.value.selectedPlatform
+            )
+        }.getOrDefault(emptyList())
+        _searchState.update {
+            it.copy(remoteResults = remote, isSearchingRemote = false)
+        }
+        // If user pasted a direct URL and it parsed cleanly, open it right away on submit
+        if (viralRepo.urlParser.looksLikeVideoUrl(query) && remote.size == 1) {
+            openVideo(remote.first())
+        }
+    }
+
+    fun setSearchPlatform(platform: Platform?) {
+        _searchState.update { it.copy(selectedPlatform = platform) }
+        val q = _searchState.value.query.trim()
+        if (q.length >= 2) {
+            searchDebounceJob?.cancel()
+            searchDebounceJob = viewModelScope.launch { executeLiveSearch(q) }
+        }
+    }
+
+    fun setSearchCategory(category: VideoCategory) {
+        _searchState.update { it.copy(selectedCategory = category) }
+    }
+
+    fun setSearchDuration(duration: DurationFilter) {
+        _searchState.update { it.copy(durationFilter = duration) }
+    }
+
+    fun setSearchSort(sortMode: SortMode) {
+        _searchState.update { it.copy(sortMode = sortMode) }
+    }
+
+    fun removeSearchHistoryItem(query: String) {
+        viewModelScope.launch { settingsRepo.removeSearchQuery(query) }
+    }
+
+    fun clearSearchHistory() {
+        viewModelScope.launch {
+            settingsRepo.clearSearchHistory()
+            showToast("Historial de búsqueda borrado")
+        }
+    }
+
+    fun clearWatchHistory() {
+        viewModelScope.launch {
+            settingsRepo.clearWatchHistory()
+            showToast("Historial de videos borrado")
+        }
+    }
+
+    fun importAndOpenUrl(rawText: String) {
+        viewModelScope.launch {
+            val parsed = viralRepo.urlParser.parseUrlToVideo(rawText)
+            if (parsed != null) {
+                _homeState.update { state ->
+                    state.copy(allVideos = listOf(parsed) + state.allVideos.filterNot { it.id == parsed.id })
+                }
+                openVideo(parsed)
+                showToast("Abriendo video de ${parsed.platform.displayName}")
+            } else {
+                showToast("Enlace no reconocido. Usa un link de TikTok, Instagram, YouTube o Facebook.")
+            }
+        }
+    }
+
+    fun updatePreferences(transform: (UserPreferences) -> UserPreferences) {
+        val prevRegion = preferences.value.region
+        val prevTimer = preferences.value.sleepTimerMinutes
+        viewModelScope.launch {
+            settingsRepo.updatePreferences(transform)
+            val updated = settingsRepo.preferencesFlow.first()
+            if (updated.region != prevRegion) {
+                refreshFeed(updated.region)
+            }
+            if (updated.sleepTimerMinutes != prevTimer) {
+                armSleepTimer(updated.sleepTimerMinutes)
+            }
+        }
+    }
+
+    private fun armSleepTimer(minutes: Int) {
+        sleepTimerJob?.cancel()
+        _sleepTimerExpired.value = false
+        if (minutes <= 0) return
+        sleepTimerJob = viewModelScope.launch {
+            delay(minutes * 60_000L)
+            _sleepTimerExpired.value = true
+        }
+    }
+
+    fun dismissSleepTimerAlert() {
+        _sleepTimerExpired.value = false
+        updatePreferences { it.copy(sleepTimerMinutes = 0) }
+    }
+
+    fun refreshCacheSize() {
+        viewModelScope.launch {
+            _cacheSizeBytes.value = settingsRepo.computeCacheSizeBytes()
+        }
+    }
+
+    fun clearAllCaches() {
+        viewModelScope.launch {
+            val remaining = settingsRepo.clearAppCaches()
+            _cacheSizeBytes.value = remaining
+            showToast("Caché optimizada y limpiada")
+        }
+    }
+
+    fun showToast(message: String) {
+        _toastMessage.value = message
+    }
+
+    fun consumeToast() {
+        _toastMessage.value = null
+    }
+}

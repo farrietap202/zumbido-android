@@ -1,0 +1,1036 @@
+package com.zumbido.app.ui.player
+
+import android.annotation.SuppressLint
+import android.graphics.Color as AndroidColor
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
+import com.zumbido.app.model.BadgeStyle
+import com.zumbido.app.model.Platform
+import com.zumbido.app.model.PlaybackSource
+import com.zumbido.app.model.UserPreferences
+import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.ui.components.ActionCircleButton
+import com.zumbido.app.ui.components.PlatformBadge
+import com.zumbido.app.ui.components.ViralScorePill
+import com.zumbido.app.ui.theme.AdaptiveUiInfo
+import com.zumbido.app.ui.theme.LocalZumbidoColors
+import com.zumbido.app.ui.theme.tvFocusRing
+import com.zumbido.app.util.Formatters
+
+private enum class ActiveEngine {
+    EXOPLAYER,
+    SMART_EMBED,
+    WEB_FALLBACK
+}
+
+@Composable
+fun ViralPlayerScreen(
+    video: ViralVideo,
+    relatedVideos: List<ViralVideo>,
+    isFavorite: Boolean,
+    preferences: UserPreferences,
+    adaptive: AdaptiveUiInfo,
+    onBack: () -> Unit,
+    onSelectRelated: (ViralVideo) -> Unit,
+    onPlayNextRandom: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onShare: () -> Unit,
+    onOpenExternal: () -> Unit
+) {
+    val ext = LocalZumbidoColors.current
+    var isFullscreen by remember { mutableStateOf(false) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
+    var engine by remember(video.id) {
+        mutableStateOf(
+            if (!video.directStreamUrl.isNullOrBlank()) ActiveEngine.EXOPLAYER
+            else ActiveEngine.SMART_EMBED
+        )
+    }
+
+    BackHandler(enabled = true) {
+        if (isFullscreen) {
+            isFullscreen = false
+        } else {
+            onBack()
+        }
+    }
+
+    val isWideLayout = (adaptive.isTv || adaptive.screenWidthDp >= 780) && !isFullscreen
+
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        if (isFullscreen) {
+            Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+                VideoStage(
+                    video = video,
+                    engine = engine,
+                    reloadNonce = reloadNonce,
+                    autoplay = preferences.autoplayEnabled,
+                    isFullscreen = true,
+                    onToggleFullscreen = { isFullscreen = false },
+                    onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
+                    onPlayNext = onPlayNextRandom,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        } else if (isWideLayout) {
+            // Tablet / Landscape / Android TV Split Player Layout
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .padding(horizontal = adaptive.horizontalPadding, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Column(modifier = Modifier.weight(1.65f).fillMaxHeight()) {
+                    PlayerTopBar(
+                        video = video,
+                        engine = engine,
+                        onBack = onBack,
+                        onCycleEngine = {
+                            engine = when (engine) {
+                                ActiveEngine.EXOPLAYER -> ActiveEngine.SMART_EMBED
+                                ActiveEngine.SMART_EMBED -> ActiveEngine.WEB_FALLBACK
+                                ActiveEngine.WEB_FALLBACK -> if (!video.directStreamUrl.isNullOrBlank()) ActiveEngine.EXOPLAYER else ActiveEngine.SMART_EMBED
+                            }
+                        },
+                        onReload = { reloadNonce++ },
+                        onToggleFullscreen = { isFullscreen = true }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.Black)
+                    ) {
+                        VideoStage(
+                            video = video,
+                            engine = engine,
+                            reloadNonce = reloadNonce,
+                            autoplay = preferences.autoplayEnabled,
+                            isFullscreen = false,
+                            onToggleFullscreen = { isFullscreen = true },
+                            onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
+                            onPlayNext = onPlayNextRandom,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    PlayerMetaSummary(
+                        video = video,
+                        isFavorite = isFavorite,
+                        badgeStyle = preferences.badgeStyle,
+                        onToggleFavorite = onToggleFavorite,
+                        onPlayNextRandom = onPlayNextRandom,
+                        onShare = onShare,
+                        onOpenExternal = onOpenExternal
+                    )
+                }
+
+                // Right column: Related Virales
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = ext.cardElevated,
+                    border = BorderStroke(1.dp, ext.cardBorder),
+                    modifier = Modifier.weight(0.95f).fillMaxHeight()
+                ) {
+                    RelatedColumn(
+                        relatedVideos = relatedVideos,
+                        badgeStyle = preferences.badgeStyle,
+                        animationsEnabled = preferences.animationsEnabled,
+                        onSelectRelated = onSelectRelated
+                    )
+                }
+            }
+        } else {
+            // Phone Portrait / Compact Layout
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+            ) {
+                PlayerTopBar(
+                    video = video,
+                    engine = engine,
+                    onBack = onBack,
+                    onCycleEngine = {
+                        engine = when (engine) {
+                            ActiveEngine.EXOPLAYER -> ActiveEngine.SMART_EMBED
+                            ActiveEngine.SMART_EMBED -> ActiveEngine.WEB_FALLBACK
+                            ActiveEngine.WEB_FALLBACK -> if (!video.directStreamUrl.isNullOrBlank()) ActiveEngine.EXOPLAYER else ActiveEngine.SMART_EMBED
+                        }
+                    },
+                    onReload = { reloadNonce++ },
+                    onToggleFullscreen = { isFullscreen = true },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+
+                val playerRatio = if (video.isVertical && engine == ActiveEngine.EXOPLAYER) 9f / 11.5f else 16f / 9.5f
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(playerRatio)
+                        .background(Color.Black)
+                ) {
+                    VideoStage(
+                        video = video,
+                        engine = engine,
+                        reloadNonce = reloadNonce,
+                        autoplay = preferences.autoplayEnabled,
+                        isFullscreen = false,
+                        onToggleFullscreen = { isFullscreen = true },
+                        onEngineFallback = { engine = ActiveEngine.SMART_EMBED },
+                        onPlayNext = onPlayNextRandom,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    item {
+                        PlayerMetaSummary(
+                            video = video,
+                            isFavorite = isFavorite,
+                            badgeStyle = preferences.badgeStyle,
+                            onToggleFavorite = onToggleFavorite,
+                            onPlayNextRandom = onPlayNextRandom,
+                            onShare = onShare,
+                            onOpenExternal = onOpenExternal
+                        )
+                    }
+                    item {
+                        HorizontalDivider(color = ext.cardBorder)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Más videos virales recomendados",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    items(relatedVideos.take(15), key = { it.id }) { item ->
+                        RelatedVideoRow(
+                            video = item,
+                            badgeStyle = preferences.badgeStyle,
+                            animationsEnabled = preferences.animationsEnabled,
+                            onClick = { onSelectRelated(item) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerTopBar(
+    video: ViralVideo,
+    engine: ActiveEngine,
+    onBack: () -> Unit,
+    onCycleEngine: () -> Unit,
+    onReload: () -> Unit,
+    onToggleFullscreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val engineLabel = when (engine) {
+        ActiveEngine.EXOPLAYER -> "Nativo HD"
+        ActiveEngine.SMART_EMBED -> "Integrado"
+        ActiveEngine.WEB_FALLBACK -> "Web Directa"
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        ActionCircleButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Volver",
+            onClick = onBack,
+            size = 38.dp
+        )
+        PlatformBadge(platform = video.platform)
+        Surface(
+            shape = RoundedCornerShape(99.dp),
+            color = LocalZumbidoColors.current.subtleSurface,
+            modifier = Modifier
+                .clip(RoundedCornerShape(99.dp))
+                .tvFocusRing(shape = RoundedCornerShape(99.dp))
+                .clickable(onClick = onCycleEngine)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SwapHoriz,
+                    contentDescription = "Cambiar reproductor",
+                    tint = LocalZumbidoColors.current.accentSecondary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = engineLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        ActionCircleButton(
+            icon = Icons.Rounded.Refresh,
+            contentDescription = "Recargar",
+            onClick = onReload,
+            size = 38.dp
+        )
+        ActionCircleButton(
+            icon = Icons.Rounded.Fullscreen,
+            contentDescription = "Pantalla completa",
+            onClick = onToggleFullscreen,
+            size = 38.dp
+        )
+    }
+}
+
+@Composable
+private fun VideoStage(
+    video: ViralVideo,
+    engine: ActiveEngine,
+    reloadNonce: Int,
+    autoplay: Boolean,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
+    onEngineFallback: () -> Unit,
+    onPlayNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    when (engine) {
+        ActiveEngine.EXOPLAYER -> {
+            val streamUrl = video.directStreamUrl
+            if (!streamUrl.isNullOrBlank()) {
+                NativeExoPlayerBox(
+                    streamUrl = streamUrl,
+                    autoplay = autoplay,
+                    isFullscreen = isFullscreen,
+                    onToggleFullscreen = onToggleFullscreen,
+                    onErrorFallback = onEngineFallback,
+                    onPlayNext = onPlayNext,
+                    modifier = modifier
+                )
+            } else {
+                SmartEmbedWebView(
+                    video = video,
+                    forceWebPage = false,
+                    reloadNonce = reloadNonce,
+                    isFullscreen = isFullscreen,
+                    onExitFullscreen = onToggleFullscreen,
+                    modifier = modifier
+                )
+            }
+        }
+        ActiveEngine.SMART_EMBED -> {
+            SmartEmbedWebView(
+                video = video,
+                forceWebPage = false,
+                reloadNonce = reloadNonce,
+                isFullscreen = isFullscreen,
+                onExitFullscreen = onToggleFullscreen,
+                modifier = modifier
+            )
+        }
+        ActiveEngine.WEB_FALLBACK -> {
+            SmartEmbedWebView(
+                video = video,
+                forceWebPage = true,
+                reloadNonce = reloadNonce,
+                isFullscreen = isFullscreen,
+                onExitFullscreen = onToggleFullscreen,
+                modifier = modifier
+            )
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun NativeExoPlayerBox(
+    streamUrl: String,
+    autoplay: Boolean,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
+    onErrorFallback: () -> Unit,
+    onPlayNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var isPlaying by remember { mutableStateOf(autoplay) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var isMuted by remember { mutableStateOf(false) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var showControls by remember { mutableStateOf(true) }
+
+    val exoPlayer = remember(streamUrl) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(streamUrl))
+            repeatMode = Player.REPEAT_MODE_ONE
+            playWhenReady = autoplay
+            prepare()
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                onErrorFallback()
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    LaunchedEffect(showControls, isPlaying) {
+        if (showControls && isPlaying) {
+            kotlinx.coroutines.delay(4_000L)
+            showControls = false
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .background(Color.Black)
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    when (keyEvent.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            showControls = true
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                            showControls = true
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                            showControls = true
+                            true
+                        }
+                        else -> false
+                    }
+                } else false
+            }
+            .clickable { showControls = !showControls }
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setBackgroundColor(AndroidColor.BLACK)
+                }
+            },
+            update = { it.player = exoPlayer },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (isBuffering) {
+            CircularProgressIndicator(
+                color = LocalZumbidoColors.current.accentPrimary,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        if (showControls) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.32f))
+            ) {
+                // Center transport controls
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    ActionCircleButton(
+                        icon = Icons.Rounded.Replay10,
+                        contentDescription = "Retroceder 10s",
+                        onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                        tint = Color.White,
+                        containerColor = Color.Black.copy(alpha = 0.6f),
+                        size = 46.dp
+                    )
+                    ActionCircleButton(
+                        icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                        onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
+                        tint = Color.White,
+                        containerColor = LocalZumbidoColors.current.accentPrimary,
+                        size = 58.dp
+                    )
+                    ActionCircleButton(
+                        icon = Icons.Rounded.Forward10,
+                        contentDescription = "Adelantar 10s",
+                        onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) },
+                        tint = Color.White,
+                        containerColor = Color.Black.copy(alpha = 0.6f),
+                        size = 46.dp
+                    )
+                }
+
+                // Bottom quick bar
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = Color.Black.copy(alpha = 0.65f),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable {
+                                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                                val nextSpeed = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
+                                speed = nextSpeed
+                                exoPlayer.playbackParameters = PlaybackParameters(nextSpeed)
+                            }
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.Speed, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("${speed}x", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    ActionCircleButton(
+                        icon = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
+                        contentDescription = "Silenciar",
+                        onClick = {
+                            isMuted = !isMuted
+                            exoPlayer.volume = if (isMuted) 0f else 1f
+                        },
+                        tint = Color.White,
+                        containerColor = Color.Black.copy(alpha = 0.65f),
+                        size = 38.dp
+                    )
+                    ActionCircleButton(
+                        icon = Icons.Rounded.Shuffle,
+                        contentDescription = "Siguiente aleatorio",
+                        onClick = onPlayNext,
+                        tint = Color.White,
+                        containerColor = Color.Black.copy(alpha = 0.65f),
+                        size = 38.dp
+                    )
+                    ActionCircleButton(
+                        icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        contentDescription = "Pantalla completa",
+                        onClick = onToggleFullscreen,
+                        tint = Color.White,
+                        containerColor = Color.Black.copy(alpha = 0.65f),
+                        size = 38.dp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun SmartEmbedWebView(
+    video: ViralVideo,
+    forceWebPage: Boolean,
+    reloadNonce: Int,
+    isFullscreen: Boolean,
+    onExitFullscreen: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isLoading by remember(video.id, forceWebPage, reloadNonce) { mutableStateOf(true) }
+    var customFullscreenView by remember { mutableStateOf<View?>(null) }
+
+    Box(modifier = modifier.background(Color.Black)) {
+        AndroidView(
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    setBackgroundColor(AndroidColor.BLACK)
+                    settings.apply {
+                        javaScriptEnabled = true
+                        domStorageEnabled = true
+                        mediaPlaybackRequiresUserGesture = false
+                        loadWithOverviewMode = true
+                        useWideViewPort = true
+                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        builtInZoomControls = false
+                        displayZoomControls = false
+                        setSupportMultipleWindows(false)
+                        userAgentString =
+                            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+                    }
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            isLoading = false
+                        }
+
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val target = request?.url?.toString().orEmpty()
+                            // Keep playback strictly inside Zumbido WebView
+                            return !(target.startsWith("http://") || target.startsWith("https://"))
+                        }
+                    }
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                            customFullscreenView = view
+                        }
+
+                        override fun onHideCustomView() {
+                            customFullscreenView = null
+                        }
+                    }
+                }
+            },
+            update = { webView ->
+                val tagKey = "${video.id}_${forceWebPage}_$reloadNonce"
+                if (webView.tag != tagKey) {
+                    webView.tag = tagKey
+                    isLoading = true
+                    if (forceWebPage || video.embedUrl.isNullOrBlank()) {
+                        webView.loadUrl(video.videoUrl)
+                    } else {
+                        val baseOrigin = when (video.playbackSource) {
+                            PlaybackSource.YOUTUBE_EMBED -> "https://www.youtube-nocookie.com"
+                            PlaybackSource.TIKTOK_EMBED -> "https://www.tiktok.com"
+                            PlaybackSource.INSTAGRAM_EMBED -> "https://www.instagram.com"
+                            PlaybackSource.FACEBOOK_EMBED -> "https://www.facebook.com"
+                            else -> video.platform.baseUrl
+                        }
+                        val iframeHtml = buildResponsiveEmbedHtml(video.embedUrl)
+                        webView.loadDataWithBaseURL(baseOrigin, iframeHtml, "text/html", "UTF-8", null)
+                    }
+                }
+            },
+            onRelease = { webView ->
+                webView.stopLoading()
+                webView.loadUrl("about:blank")
+                webView.destroy()
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        // Custom fullscreen overlay if iframe requests native fullscreen
+        customFullscreenView?.let { fsView ->
+            AndroidView(
+                factory = { ctx ->
+                    FrameLayout(ctx).apply {
+                        setBackgroundColor(AndroidColor.BLACK)
+                        (fsView.parent as? ViewGroup)?.removeView(fsView)
+                        addView(
+                            fsView,
+                            FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (isLoading) {
+            CircularProgressIndicator(
+                color = LocalZumbidoColors.current.accentPrimary,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        if (isFullscreen) {
+            ActionCircleButton(
+                icon = Icons.Rounded.FullscreenExit,
+                contentDescription = "Salir de pantalla completa",
+                onClick = onExitFullscreen,
+                tint = Color.White,
+                containerColor = Color.Black.copy(alpha = 0.65f),
+                size = 42.dp
+            )
+        }
+    }
+}
+
+private fun buildResponsiveEmbedHtml(embedUrl: String): String = """
+    <!DOCTYPE html>
+    <html lang="es">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+        <style>
+            html, body {
+                margin: 0; padding: 0; width: 100%; height: 100%;
+                background: #000000; overflow: hidden;
+                display: flex; align-items: center; justify-content: center;
+            }
+            iframe {
+                width: 100%; height: 100%; border: 0; background: #000;
+            }
+        </style>
+    </head>
+    <body>
+        <iframe
+            src="$embedUrl"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+            allowfullscreen
+            referrerpolicy="strict-origin-when-cross-origin">
+        </iframe>
+    </body>
+    </html>
+""".trimIndent()
+
+@Composable
+private fun PlayerMetaSummary(
+    video: ViralVideo,
+    isFavorite: Boolean,
+    badgeStyle: BadgeStyle,
+    onToggleFavorite: () -> Unit,
+    onPlayNextRandom: () -> Unit,
+    onShare: () -> Unit,
+    onOpenExternal: () -> Unit
+) {
+    val ext = LocalZumbidoColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PlatformBadge(platform = video.platform, badgeStyle = badgeStyle)
+            ViralScorePill(score = video.viralScore)
+            Text(
+                text = "${video.category.emoji} ${video.category.displayName}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Text(
+            text = video.title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Text(
+            text = "${video.creatorName} (${video.creatorHandle}) · ${video.publishedLabel}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        // Detailed exact metrics strip
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = ext.subtleSurface,
+            border = BorderStroke(1.dp, ext.cardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
+            ) {
+                StatColumn(Icons.Rounded.Visibility, Formatters.formatExactCount(video.views), "Vistas", ext.accentSecondary)
+                StatColumn(Icons.Rounded.FavoriteBorder, Formatters.formatExactCount(video.likes), "Likes", ext.accentPrimary)
+                StatColumn(Icons.Rounded.ChatBubbleOutline, Formatters.formatExactCount(video.comments), "Comentarios", ext.accentTertiary)
+            }
+        }
+
+        // Action pills
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            PlayerActionButton(
+                icon = if (isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                label = if (isFavorite) "Guardado" else "Guardar",
+                highlighted = isFavorite,
+                onClick = onToggleFavorite,
+                modifier = Modifier.weight(1f)
+            )
+            PlayerActionButton(
+                icon = Icons.Rounded.Shuffle,
+                label = "Siguiente",
+                highlighted = false,
+                onClick = onPlayNextRandom,
+                modifier = Modifier.weight(1f)
+            )
+            PlayerActionButton(
+                icon = Icons.Rounded.Share,
+                label = "Compartir",
+                highlighted = false,
+                onClick = onShare,
+                modifier = Modifier.weight(1f)
+            )
+            PlayerActionButton(
+                icon = Icons.Rounded.OpenInBrowser,
+                label = "Original",
+                highlighted = false,
+                onClick = onOpenExternal,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatColumn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    value: String,
+    label: String,
+    tint: Color
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(value, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PlayerActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    highlighted: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalZumbidoColors.current
+    val shape = RoundedCornerShape(12.dp)
+    Surface(
+        shape = shape,
+        color = if (highlighted) ext.accentPrimary.copy(alpha = 0.2f) else ext.subtleSurface,
+        border = BorderStroke(1.dp, if (highlighted) ext.accentPrimary else ext.cardBorder),
+        modifier = modifier
+            .clip(shape)
+            .tvFocusRing(shape = shape)
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (highlighted) ext.accentPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (highlighted) ext.accentPrimary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun RelatedColumn(
+    relatedVideos: List<ViralVideo>,
+    badgeStyle: BadgeStyle,
+    animationsEnabled: Boolean,
+    onSelectRelated: (ViralVideo) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Text(
+            text = "Siguientes virales",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(relatedVideos.take(20), key = { it.id }) { item ->
+                RelatedVideoRow(
+                    video = item,
+                    badgeStyle = badgeStyle,
+                    animationsEnabled = animationsEnabled,
+                    onClick = { onSelectRelated(item) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelatedVideoRow(
+    video: ViralVideo,
+    badgeStyle: BadgeStyle,
+    animationsEnabled: Boolean,
+    onClick: () -> Unit
+) {
+    val ext = LocalZumbidoColors.current
+    val shape = RoundedCornerShape(12.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(ext.subtleSurface.copy(alpha = 0.7f))
+            .tvFocusRing(shape = shape, scaleOnFocus = 1.02f, animationsEnabled = animationsEnabled)
+            .clickable(onClick = onClick)
+            .padding(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(108.dp)
+                .height(64.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black)
+        ) {
+            AsyncImage(
+                model = video.thumbnailUrl,
+                contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            PlatformBadge(
+                platform = video.platform,
+                badgeStyle = badgeStyle,
+                compact = true,
+                modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = video.title,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = "${video.creatorName} · ${Formatters.formatCompactCount(video.views)} vistas",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
