@@ -136,7 +136,11 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         _homeState
     ) { search, home ->
         val pool = LinkedHashMap<String, ViralVideo>()
-        search.remoteResults.forEach { pool[it.id] = it }
+        val remoteIds = HashSet<String>(search.remoteResults.size)
+        search.remoteResults.forEach {
+            pool[it.id] = it
+            remoteIds.add(it.id)
+        }
         home.allVideos.forEach { pool.putIfAbsent(it.id, it) }
 
         SearchEngine.filterAndRank(
@@ -145,7 +149,8 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
             platform = search.selectedPlatform,
             category = search.selectedCategory,
             durationFilter = search.durationFilter,
-            sortMode = search.sortMode
+            sortMode = search.sortMode,
+            remoteMatchedIds = remoteIds
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -176,7 +181,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
             }
             val live = runCatching { viralRepo.fetchLiveViralFeed(region) }.getOrDefault(emptyList())
             _homeState.update { state ->
-                val merged = if (live.isNotEmpty()) live else state.allVideos
+                val merged = if (live.isNotEmpty()) (live + state.allVideos).distinctBy { it.id } else state.allVideos
                 state.copy(
                     allVideos = merged,
                     isLoading = false,
@@ -201,6 +206,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
                     page = state.loadMorePage,
                     region = preferences.value.region,
                     selectedPlatform = state.selectedPlatform,
+                    selectedCategory = state.selectedCategory,
                     existingIds = existingIds
                 )
             }.getOrDefault(emptyList())
@@ -223,10 +229,23 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
 
     fun selectPlatform(platform: Platform?) {
         _homeState.update { it.copy(selectedPlatform = platform) }
+        val matching = filteredHomeVideos.value.size
+        if (matching < 25) {
+            loadMoreHomeVideos()
+        }
     }
 
     fun selectCategory(category: VideoCategory) {
         _homeState.update { it.copy(selectedCategory = category) }
+        if (category != VideoCategory.ALL) {
+            val currentCount = _homeState.value.allVideos.count { v ->
+                (_homeState.value.selectedPlatform == null || v.platform == _homeState.value.selectedPlatform) &&
+                    (category == VideoCategory.SHORTS_REELS || v.category == category)
+            }
+            if (currentCount < 25) {
+                loadMoreHomeVideos()
+            }
+        }
     }
 
     fun selectSortMode(mode: SortMode) {

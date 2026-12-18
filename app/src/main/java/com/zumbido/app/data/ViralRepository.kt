@@ -64,23 +64,23 @@ class ViralRepository(
     )
 
     suspend fun loadInitialInstantFeed(): List<ViralVideo> {
+        val bundled = remoteFeedSource.loadBundledFallbackFeed()
         val cached = settingsRepository.loadFeedCache()
             .filterNot { it.id.startsWith("tt_yt_") || it.id.startsWith("ig_yt_") || it.id.startsWith("fb_yt_") }
             .filterNot { it.embedUrl?.contains("/embed/v2/=es") == true }
             .map { remoteFeedSource.sanitizeVideo(it) }
-        val hasAll4Cached = Platform.entries.all { p -> cached.any { it.platform == p } }
-        if (cached.size >= 30 && hasAll4Cached) return cached
 
-        val bundled = remoteFeedSource.loadBundledFallbackFeed()
-        val combined = interleaveLists(
+        // Always merge bundled mega-seed + disk cache so upgrading from older versions
+        // IMMEDIATELY unlocks the full 350+ multi-platform catalog on millisecond 0!
+        val mergedPool = (cached + bundled + CuratedHispanicSeed.initialCatalog).distinctBy { it.id }
+        return interleaveLists(
             listOf(
-                bundled.filter { it.platform == Platform.TIKTOK },
-                bundled.filter { it.platform == Platform.INSTAGRAM },
-                bundled.filter { it.platform == Platform.FACEBOOK },
-                CuratedHispanicSeed.initialCatalog
+                mergedPool.filter { it.platform == Platform.TIKTOK },
+                mergedPool.filter { it.platform == Platform.INSTAGRAM },
+                mergedPool.filter { it.platform == Platform.FACEBOOK },
+                mergedPool.filter { it.platform == Platform.YOUTUBE }
             )
-        )
-        return combined.ifEmpty { CuratedHispanicSeed.initialCatalog }
+        ).ifEmpty { CuratedHispanicSeed.initialCatalog }
     }
 
     suspend fun fetchLiveViralFeed(region: HispanicRegion): List<ViralVideo> = coroutineScope {
@@ -133,8 +133,12 @@ class ViralRepository(
         val bundled = bundledDeferred.await()
         val cdnPool = if (remoteCdn.size >= 12) (remoteCdn + bundled).distinctBy { it.id } else bundled
 
-        val ytItems = (ytTrendingDeferred.await() + ytHumorDeferred.await() + ytShortsDeferred.await())
-            .distinctBy { it.id }
+        val ytItems = (
+            ytTrendingDeferred.await() +
+                ytHumorDeferred.await() +
+                ytShortsDeferred.await() +
+                cdnPool.filter { it.platform == Platform.YOUTUBE }
+            ).distinctBy { it.id }
             .ifEmpty { CuratedHispanicSeed.initialCatalog }
         val ttItems = (tikTokLiveDeferred.await() + cdnPool.filter { it.platform == Platform.TIKTOK })
             .distinctBy { it.id }
@@ -158,19 +162,46 @@ class ViralRepository(
         page: Int,
         region: HispanicRegion,
         selectedPlatform: Platform?,
+        selectedCategory: com.zumbido.app.model.VideoCategory = com.zumbido.app.model.VideoCategory.ALL,
         existingIds: Set<String>
     ): List<ViralVideo> = coroutineScope {
+        val categoryQuery = when (selectedCategory) {
+            com.zumbido.app.model.VideoCategory.ALL -> null
+            com.zumbido.app.model.VideoCategory.HUMOR -> "humor latino comedia memes chistes risa español"
+            com.zumbido.app.model.VideoCategory.MUSIC_DANCE -> "musica latina reggaeton baile canciones virales"
+            com.zumbido.app.model.VideoCategory.SPORTS -> "futbol goles deportes jugadas virales español"
+            com.zumbido.app.model.VideoCategory.GAMING -> "gaming español videojuegos clips graciosos stream"
+            com.zumbido.app.model.VideoCategory.CURIOSITIES -> "curiosidades datos increibles ciencia misterio español"
+            com.zumbido.app.model.VideoCategory.FOOD_TRAVEL -> "recetas cocina comida facil viajes español"
+            com.zumbido.app.model.VideoCategory.TECH -> "tecnologia trucos celular android iphone ia español"
+            com.zumbido.app.model.VideoCategory.PODCAST_REACTIONS -> "podcasts entrevistas reacciones virales español"
+            com.zumbido.app.model.VideoCategory.SHORTS_REELS -> "shorts virales graciosos español"
+        }
+
         val jobs = buildList {
             if (selectedPlatform == null || selectedPlatform == Platform.YOUTUBE) {
                 add(async {
-                    val t1 = ytEndlessTopics[(page * 2) % ytEndlessTopics.size]
+                    val t1 = categoryQuery ?: ytEndlessTopics[(page * 2) % ytEndlessTopics.size]
                     val t2 = ytEndlessTopics[(page * 2 + 1) % ytEndlessTopics.size]
-                    val suffix = if (page >= ytEndlessTopics.size / 2) " ${2024 + (page % 3)} nuevo" else ""
+                    val variation = when (page % 5) {
+                        0 -> ""
+                        1 -> " nuevo viral"
+                        2 -> " mejores momentos"
+                        3 -> " tendencia 2026"
+                        else -> " recopilacion clips"
+                    }
+                    val forcedCat = selectedCategory.takeIf { it != com.zumbido.app.model.VideoCategory.ALL }
                     val a = withTimeoutOrNull(9_000L) {
-                        youtubeSource.searchSpanishVideos("$t1$suffix", region, Platform.YOUTUBE, maxItems = 26)
+                        youtubeSource.searchSpanishVideos("$t1$variation", region, Platform.YOUTUBE, forcedCategory = forcedCat, maxItems = 28)
                     }.orEmpty()
                     val b = withTimeoutOrNull(9_000L) {
-                        youtubeSource.searchSpanishVideos("$t2$suffix", region, Platform.YOUTUBE, maxItems = 24)
+                        youtubeSource.searchSpanishVideos(
+                            if (categoryQuery != null) "$categoryQuery shorts$variation" else "$t2$variation",
+                            region,
+                            Platform.YOUTUBE,
+                            forcedCategory = forcedCat,
+                            maxItems = 26
+                        )
                     }.orEmpty()
                     (a + b).distinctBy { it.id }
                 })
@@ -184,16 +215,30 @@ class ViralRepository(
             }
             if (selectedPlatform == null || selectedPlatform == Platform.INSTAGRAM) {
                 add(async {
-                    withTimeoutOrNull(12_000L) {
-                        instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 20)
-                    }.orEmpty()
+                    if (categoryQuery != null) {
+                        withTimeoutOrNull(12_000L) {
+                            instagramSource.searchLiveReels(categoryQuery, region, maxTotal = 20)
+                        }.orEmpty() + withTimeoutOrNull(10_000L) {
+                            instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 20)
+                        }.orEmpty()
+                    } else {
+                        withTimeoutOrNull(12_000L) {
+                            instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 24)
+                        }.orEmpty()
+                    }
                 })
             }
             if (selectedPlatform == null || selectedPlatform == Platform.FACEBOOK) {
                 add(async {
-                    withTimeoutOrNull(12_000L) {
-                        facebookSource.fetchLiveVideos(region, pageOffset = page, maxTotal = 42)
-                    }.orEmpty()
+                    if (categoryQuery != null) {
+                        withTimeoutOrNull(12_000L) {
+                            facebookSource.searchLiveVideos(categoryQuery, maxTotal = 42)
+                        }.orEmpty()
+                    } else {
+                        withTimeoutOrNull(12_000L) {
+                            facebookSource.fetchLiveVideos(region, pageOffset = page, maxTotal = 48)
+                        }.orEmpty()
+                    }
                 })
             }
         }

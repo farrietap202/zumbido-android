@@ -161,7 +161,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun saveFeedCache(videos: List<ViralVideo>) {
         if (videos.isEmpty()) return
         context.zumbidoDataStore.edit { prefs ->
-            prefs[Keys.FEED_CACHE] = json.encodeToString(videos.take(320))
+            prefs[Keys.FEED_CACHE] = json.encodeToString(videos.take(600))
         }
     }
 

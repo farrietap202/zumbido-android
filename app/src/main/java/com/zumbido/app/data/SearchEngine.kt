@@ -56,7 +56,8 @@ object SearchEngine {
         category: VideoCategory = VideoCategory.ALL,
         durationFilter: DurationFilter = DurationFilter.ANY,
         sortMode: SortMode = SortMode.MOST_VIRAL,
-        shuffleSeed: Long = 0L
+        shuffleSeed: Long = 0L,
+        remoteMatchedIds: Set<String> = emptySet()
     ): List<ViralVideo> {
         val baseFiltered = videos.asSequence()
             .filter { video -> platform == null || video.platform == platform }
@@ -83,8 +84,14 @@ object SearchEngine {
         } else {
             val tokens = normalizedQuery.split(" ").filter { it.isNotBlank() }
             baseFiltered.mapNotNull { video ->
-                val score = scoreVideo(video, normalizedQuery, tokens)
-                if (score > 0) video to score else null
+                val rawScore = scoreVideo(video, normalizedQuery, tokens)
+                // NEVER discard a video explicitly returned by live remote search for this query!
+                val finalScore = if (remoteMatchedIds.contains(video.id)) {
+                    rawScore + 35
+                } else {
+                    rawScore
+                }
+                if (finalScore > 0) video to finalScore else null
             }.sortedByDescending { it.second }.map { it.first }
         }
 

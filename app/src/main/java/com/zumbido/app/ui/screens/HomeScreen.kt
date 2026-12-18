@@ -113,7 +113,7 @@ fun HomeScreen(
         derivedStateOf {
             val total = gridState.layoutInfo.totalItemsCount
             val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            total > 6 && lastVisible >= total - 4 && !homeState.isLoadingMore && !homeState.isRefreshing
+            filteredVideos.isNotEmpty() && lastVisible >= total - 4 && !homeState.isLoadingMore && !homeState.isRefreshing
         }
     }
     LaunchedEffect(shouldAutoLoadMore) {
