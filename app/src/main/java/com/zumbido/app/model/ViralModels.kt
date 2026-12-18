@@ -44,17 +44,25 @@ enum class Platform(
 
 @Immutable
 @Serializable
-enum class VideoCategory(val displayName: String, val emoji: String) {
-    ALL("Todos", "✨"),
-    HUMOR("Humor y Memes", "😂"),
-    MUSIC_DANCE("Música y Baile", "🎵"),
-    SPORTS("Deportes", "⚽"),
-    GAMING("Gaming", "🎮"),
-    CURIOSITIES("Curiosidades", "🧠"),
-    FOOD_TRAVEL("Cocina y Viajes", "🌮"),
-    TECH("Tecnología", "📱"),
-    PODCAST_REACTIONS("Reacciones", "🎙️"),
-    SHORTS_REELS("Shorts y Reels", "⚡")
+enum class VideoCategory(val displayName: String, val emoji: String, val visibleInUi: Boolean = true) {
+    ALL("Todos", "✨", true),
+    HUMOR("Humor y Memes", "😂", true),
+    COMEDY("Comedia y Sketches", "🎭", true),
+    TRENDS("Trends Virales", "🔥", true),
+    FAILS_PRANKS("Fails y Bromas", "🤣", true),
+    CURIOSITIES("Curiosidades", "🧠", true),
+    PODCAST_REACTIONS("Reacciones y Chisme", "🎙️", true),
+    FOOD_TRAVEL("Comida y Retos", "🌮", true),
+    GAMING("Gaming Gracioso", "🎮", true),
+    TECH("Trucos y Tech", "📱", true),
+    SHORTS_REELS("Shorts y Reels", "⚡", true),
+    // Legacy enum entries kept hidden for backwards-compatible deserialization
+    MUSIC_DANCE("Música", "🎵", false),
+    SPORTS("Deportes", "⚽", false);
+
+    companion object {
+        val visibleEntries: List<VideoCategory> = entries.filter { it.visibleInUi }
+    }
 }
 
 @Immutable

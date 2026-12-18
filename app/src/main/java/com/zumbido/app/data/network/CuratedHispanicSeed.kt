@@ -54,64 +54,19 @@ object CuratedHispanicSeed {
 
     val initialCatalog: List<ViralVideo> = listOf(
         ytVideo(
-            ytId = "CocEMWdc7Ck",
-            title = "SHAKIRA || BZRP Music Sessions #53 — El fenómeno viral que rompió récords",
-            description = "La sesión histórica de Bizarrap y Shakira en YouTube.",
-            creator = "Bizarrap",
-            handle = "@bizarrap",
-            category = VideoCategory.MUSIC_DANCE,
-            region = HispanicRegion.AR,
-            views = 768_000_000L,
-            likes = 16_800_000L,
-            comments = 980_000L,
-            durationSec = 218,
-            tags = listOf("bizarrap", "shakira", "musica", "argentina", "colombia"),
-            viralScore = 99
-        ),
-        ytVideo(
-            ytId = "A_g3lMcWVy0",
-            title = "QUEVEDO || BZRP Music Sessions #52 — Quédate",
-            description = "El himno hispano que arrasó en España y Latinoamérica.",
-            creator = "Bizarrap",
-            handle = "@bizarrap",
-            category = VideoCategory.MUSIC_DANCE,
-            region = HispanicRegion.ES,
-            views = 695_000_000L,
-            likes = 11_400_000L,
-            comments = 445_000L,
-            durationSec = 204,
-            tags = listOf("quevedo", "bizarrap", "espana", "musica"),
-            viralScore = 98
-        ),
-        ytVideo(
-            ytId = "kJQP7kiw5Fk",
-            title = "Luis Fonsi - Despacito ft. Daddy Yankee (Récord histórico hispano)",
-            description = "El video en español más visto en la historia de YouTube.",
-            creator = "Luis Fonsi",
-            handle = "@luisfonsi",
-            category = VideoCategory.MUSIC_DANCE,
+            ytId = "jNQXAC9IVRw",
+            title = "El primer video viral de la historia de internet (Clásico curioso)",
+            description = "Curiosidad histórica de YouTube.",
+            creator = "jawed",
+            handle = "@jawed",
+            category = VideoCategory.CURIOSITIES,
             region = HispanicRegion.ALL_HISPANIC,
-            views = 8_560_000_000L,
-            likes = 54_000_000L,
-            comments = 4_200_000L,
-            durationSec = 282,
-            tags = listOf("despacito", "luis fonsi", "daddy yankee", "musica", "baile"),
-            viralScore = 99
-        ),
-        ytVideo(
-            ytId = "Cr8K88UcO0s",
-            title = "Bad Bunny - Tití Me Preguntó (Video Oficial)",
-            description = "Uno de los éxitos latinos más vistos en YouTube.",
-            creator = "Bad Bunny",
-            handle = "@badbunnypr",
-            category = VideoCategory.MUSIC_DANCE,
-            region = HispanicRegion.MX,
-            views = 945_000_000L,
-            likes = 9_800_000L,
-            comments = 310_000L,
-            durationSec = 250,
-            tags = listOf("bad bunny", "reggaeton", "musica", "latino"),
-            viralScore = 97
+            views = 350_000_000L,
+            likes = 17_000_000L,
+            comments = 10_500_000L,
+            durationSec = 19,
+            tags = listOf("curiosidades", "viral", "historia", "trend"),
+            viralScore = 95
         )
     )
 }

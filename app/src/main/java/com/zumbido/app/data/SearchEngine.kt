@@ -36,17 +36,17 @@ object SearchEngine {
 
     val trendingSuggestions: List<String> = listOf(
         "Humor latino",
-        "TikTok viral",
-        "Reels graciosos",
-        "Goles y fútbol",
-        "Recetas rápidas",
-        "Ibai",
+        "Comedia sketches",
+        "Memes virales",
+        "Fails graciosos",
+        "Bromas pesadas",
+        "Stand up comedy",
+        "La Cotorrisa",
+        "enchufetv",
         "Luisito Comunica",
-        "Bizarrap",
         "Curiosidades",
-        "Gaming español",
-        "Trucos celular",
-        "Podcast viral"
+        "Recetas rápidas",
+        "Trucos celular"
     )
 
     fun filterAndRank(

@@ -168,10 +168,54 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
             refreshFeed(initialPrefs.region, silent = false)
             refreshCacheSize()
             checkForAppUpdate(manualRequest = false)
+            startAutoFeedExpansionLoop()
             if (initialPrefs.sleepTimerMinutes > 0) {
                 armSleepTimer(initialPrefs.sleepTimerMinutes)
             }
         }
+    }
+
+    /**
+     * Automatically grows and refreshes the multi-platform viral catalog in the background
+     * every 3 minutes while Zumbido is open, without disturbing scroll or playback.
+     */
+    private fun startAutoFeedExpansionLoop() {
+        viewModelScope.launch {
+            while (true) {
+                delay(180_000L)
+                val st = _homeState.value
+                if (!st.isRefreshing && !st.isLoadingMore) {
+                    val existingIds = st.allVideos.map { it.id }.toSet()
+                    val fresh = runCatching {
+                        viralRepo.loadMoreViralVideos(
+                            page = st.loadMorePage,
+                            region = preferences.value.region,
+                            selectedPlatform = null,
+                            selectedCategory = VideoCategory.ALL,
+                            existingIds = existingIds
+                        )
+                    }.getOrDefault(emptyList())
+                    if (fresh.isNotEmpty()) {
+                        _homeState.update { curr ->
+                            curr.copy(
+                                allVideos = (curr.allVideos + fresh).distinctBy { it.id },
+                                loadMorePage = curr.loadMorePage + 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun resolveForInlineZapping(video: ViralVideo): ViralVideo {
+        val resolved = runCatching { viralRepo.resolveForPlayback(video) }.getOrDefault(video)
+        if (resolved.directStreamUrl != null) {
+            _homeState.update { st ->
+                st.copy(allVideos = st.allVideos.map { if (it.id == resolved.id) resolved else it })
+            }
+        }
+        return resolved
     }
 
     fun refreshFeed(region: HispanicRegion = preferences.value.region, silent: Boolean = false) {

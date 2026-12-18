@@ -37,27 +37,44 @@ def normalize(text: str) -> str:
     return " " + re.sub(r"[^a-z0-9\s]", " ", stripped) + " "
 
 
+BLOCKED_TERMS = {
+    "official video", "video oficial", "music video", "videoclip", "lyric video",
+    "bzrp", "music sessions", "vevo", "reggaeton", "karol g", "shakira", "bad bunny",
+    "luis fonsi", "daddy yankee", "peso pluma", "feid", "quevedo", "maluma", "j balvin",
+    "bizarrap", "futbol", "goles", "golazo", "real madrid", "barcelona", "laliga",
+    "champions", "espn", "chiringuito", "messi", "cristiano", "mbappe", "nba",
+    "boxeo", "ufc", "formula 1", "deporte", "deportes", "acmilan", "calcio", "serie a",
+}
+
+
+def is_blocked(title: str, author: str = "") -> bool:
+    t = normalize(f"{title} {author}")
+    return any(f" {w} " in t for w in BLOCKED_TERMS)
+
+
 def classify_category(title: str, author: str = "", default_cat: str = "HUMOR", is_short: bool = False) -> str:
     t = normalize(f"{title} {author}")
     def has_any(*words: str) -> bool:
         return any(f" {w} " in t for w in words)
 
-    if has_any("bzrp", "music", "musica", "cancion", "reggaeton", "baile", "dance", "cumbia", "salsa", "corrido", "concierto", "karol", "bad bunny", "shakira", "feid", "quevedo", "peso pluma", "cantando", "disco", "album"):
-        return "MUSIC_DANCE"
-    if has_any("futbol", "gol", "goles", "messi", "real madrid", "barcelona", "champions", "velada", "boxeo", "nba", "f1", "deporte", "penal", "liga", "laliga", "seleccion", "deportes", "espn", "chiringuito", "calcio", "milan"):
-        return "SPORTS"
-    if has_any("minecraft", "fortnite", "gta", "valorant", "free fire", "roblox", "gameplay", "rubius", "auron", "ibai", "gaming", "stream", "twitch", "videojuego", "gamer"):
-        return "GAMING"
-    if has_any("receta", "cocina", "comida", "tacos", "asado", "viaje", "viajando", "luisito", "chef", "postre", "restaurante", "pizza", "gastronomia"):
-        return "FOOD_TRAVEL"
-    if has_any("iphone", "android", "samsung", "xiaomi", "tecnologia", "inteligencia artificial", "review", "unboxing", "celular", "app", "ia"):
-        return "TECH"
-    if has_any("podcast", "entrevista", "reaccion", "reaccionando", "charla", "debate", "historia real", "storytime", "hormiguero", "telemundo", "badabun"):
-        return "PODCAST_REACTIONS"
-    if has_any("curiosidades", "sabias que", "misterio", "ciencia", "experimento", "top 10", "increible", "espacio", "historia", "datos", "psicologia", "playground"):
-        return "CURIOSITIES"
-    if has_any("humor", "meme", "memes", "risa", "gracioso", "comedia", "broma", "chiste", "parodia", "sketch", "fail", "funny", "funnyreels", "enchufetv", "jaja", "prank"):
+    if has_any("fail", "fails", "caida", "broma", "bromas", "prank", "susto", "blooper"):
+        return "FAILS_PRANKS"
+    if has_any("sketch", "standup", "comedia", "parodia", "enchufetv", "backdoor", "werevertumorro", "cotorrisa", "chumel", "pulso", "hormiguero"):
+        return "COMEDY"
+    if has_any("humor", "meme", "memes", "risa", "gracioso", "chiste", "funny", "funnyreels", "deforma", "memelas", "jaja"):
         return "HUMOR"
+    if has_any("trend", "trends", "reto", "retos", "challenge", "pov", "parati", "fyp", "viral", "coreanovlogs"):
+        return "TRENDS"
+    if has_any("minecraft", "fortnite", "gta", "valorant", "free fire", "roblox", "gameplay", "rubius", "auron", "ibai", "gaming", "stream", "twitch", "gamer"):
+        return "GAMING"
+    if has_any("receta", "cocina", "comida", "tacos", "asado", "viaje", "luisito", "chef", "postre", "restaurante", "pizza", "kiwilimon", "garnacha"):
+        return "FOOD_TRAVEL"
+    if has_any("iphone", "android", "samsung", "xiaomi", "tecnologia", "inteligencia artificial", "review", "unboxing", "celular", "truco", "ia"):
+        return "TECH"
+    if has_any("podcast", "entrevista", "reaccion", "chisme", "storytime", "untalfredo", "yordi", "telemundo", "badabun", "venga"):
+        return "PODCAST_REACTIONS"
+    if has_any("curiosidades", "sabias que", "misterio", "ciencia", "experimento", "top 10", "increible", "historia", "datos", "psicologia", "playground", "pictoline", "sopitas"):
+        return "CURIOSITIES"
     return "SHORTS_REELS" if is_short else default_cat
 
 
@@ -231,25 +248,26 @@ def collect_facebook(seen: set) -> list[dict]:
     }
     pages = [
         ("ElDeforma", "El Deforma", "MX", "HUMOR"),
-        ("enchufetv", "enchufetv", "ALL_HISPANIC", "HUMOR"),
-        ("BackdoorHumor", "Backdoor Humor", "MX", "HUMOR"),
+        ("enchufetv", "enchufetv", "ALL_HISPANIC", "COMEDY"),
+        ("BackdoorHumor", "Backdoor Humor", "MX", "COMEDY"),
+        ("LaCotorrisa", "La Cotorrisa", "MX", "COMEDY"),
         ("memelasdeorizaba", "Memelas de Orizaba", "MX", "HUMOR"),
-        ("Werevertumorro", "Werevertumorro", "MX", "HUMOR"),
-        ("ElHormiguero", "El Hormiguero", "ES", "HUMOR"),
+        ("Werevertumorro", "Werevertumorro", "MX", "COMEDY"),
+        ("UnTalFredo", "UnTalFredo", "MX", "PODCAST_REACTIONS"),
+        ("ElHormiguero", "El Hormiguero", "ES", "COMEDY"),
+        ("ChumelTorres", "Chumel Torres", "MX", "COMEDY"),
+        ("ElPulsoDeLaRepublica", "El Pulso de la República", "MX", "COMEDY"),
+        ("YordiRosado", "Yordi Rosado", "MX", "PODCAST_REACTIONS"),
+        ("CoreanoVlogs", "Coreano Vlogs", "MX", "TRENDS"),
+        ("LaRutaDeLaGarnacha", "La Ruta de la Garnacha", "MX", "FOOD_TRAVEL"),
         ("LuisitoComunica", "Luisito Comunica", "MX", "FOOD_TRAVEL"),
         ("kiwilimon", "Kiwilimón", "MX", "FOOD_TRAVEL"),
         ("Pictoline", "Pictoline", "ALL_HISPANIC", "CURIOSITIES"),
         ("Sopitas", "Sopitas", "MX", "CURIOSITIES"),
         ("PlayGroundMag", "PlayGround", "ES", "CURIOSITIES"),
-        ("BadabunOficial", "Badabun", "MX", "PODCAST_REACTIONS"),
-        ("VengaLaAlegria", "Venga La Alegría", "MX", "PODCAST_REACTIONS"),
+        ("BadabunOficial", "Badabun", "MX", "TRENDS"),
+        ("VengaLaAlegria", "Venga La Alegría", "MX", "HUMOR"),
         ("DespiertaAmerica", "Despierta América", "ALL_HISPANIC", "PODCAST_REACTIONS"),
-        ("ESPNDeportes", "ESPN Deportes", "ALL_HISPANIC", "SPORTS"),
-        ("shakira", "Shakira", "CO", "MUSIC_DANCE"),
-        ("RealMadrid", "Real Madrid C.F.", "ES", "SPORTS"),
-        ("fcbarcelona", "FC Barcelona", "ES", "SPORTS"),
-        ("LaLiga", "LALIGA", "ES", "SPORTS"),
-        ("elchiringuitotv", "El Chiringuito TV", "ES", "SPORTS"),
         ("Telemundo", "Telemundo", "ALL_HISPANIC", "PODCAST_REACTIONS"),
     ]
     out = []

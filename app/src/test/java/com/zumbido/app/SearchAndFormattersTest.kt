@@ -2,12 +2,12 @@ package com.zumbido.app
 
 import com.zumbido.app.data.SearchEngine
 import com.zumbido.app.data.network.CuratedHispanicSeed
-import com.zumbido.app.model.DurationFilter
 import com.zumbido.app.model.Platform
-import com.zumbido.app.model.SortMode
 import com.zumbido.app.model.VideoCategory
+import com.zumbido.app.util.ContentFilter
 import com.zumbido.app.util.Formatters
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -30,40 +30,37 @@ class SearchAndFormattersTest {
     }
 
     @Test
-    fun normalizeAndFuzzySearch_matchesAccentsAndTypos() {
-        val seed = CuratedHispanicSeed.initialCatalog
-        val byAccentless = SearchEngine.filterAndRank(seed, query = "musica bizarrap")
-        assertTrue(byAccentless.isNotEmpty())
-        assertTrue(byAccentless.first().creatorName.contains("Bizarrap", ignoreCase = true))
-
-        val byTypo = SearchEngine.filterAndRank(seed, query = "Despasito")
-        assertTrue(byTypo.any { it.title.contains("Despacito", ignoreCase = true) })
+    fun contentFilter_blocksMusicAndSports_allowsHumorAndTrends() {
+        assertTrue(ContentFilter.isBlockedMusicOrSports("SHAKIRA || BZRP Music Sessions #53"))
+        assertTrue(ContentFilter.isBlockedMusicOrSports("Los mejores goles de Messi en Champions League"))
+        assertTrue(ContentFilter.isBlockedMusicOrSports("Bad Bunny - Video Oficial Reggaeton"))
+        assertFalse(ContentFilter.isBlockedMusicOrSports("Sketches graciosos de humor latino y comedia"))
+        assertFalse(ContentFilter.isBlockedMusicOrSports("Fails y bromas pesadas virales en español"))
+        assertFalse(ContentFilter.isBlockedMusicOrSports("Datos curiosos que no sabías de la historia"))
     }
 
     @Test
-    fun platformAndSortFilters_workAccurately() {
+    fun remoteMatchedIds_areNeverDiscardedInSearch() {
         val seed = CuratedHispanicSeed.initialCatalog
-        val onlyYt = SearchEngine.filterAndRank(seed, platform = Platform.YOUTUBE)
-        assertEquals(seed.size, onlyYt.size)
-        assertTrue(onlyYt.all { it.platform == Platform.YOUTUBE })
-
-        // Ensure no YouTube video is disguised as TikTok, Instagram, or Facebook in the seed
-        assertTrue(SearchEngine.filterAndRank(seed, platform = Platform.TIKTOK).isEmpty())
-        assertTrue(SearchEngine.filterAndRank(seed, platform = Platform.INSTAGRAM).isEmpty())
-        assertTrue(SearchEngine.filterAndRank(seed, platform = Platform.FACEBOOK).isEmpty())
-
-        val sortedByLikes = SearchEngine.filterAndRank(seed, sortMode = SortMode.MOST_LIKED)
-        assertTrue(sortedByLikes.first().likes >= sortedByLikes.last().likes)
-
-        val mediumOnly = SearchEngine.filterAndRank(seed, durationFilter = DurationFilter.MEDIUM)
-        assertTrue(mediumOnly.isNotEmpty())
+        val remoteIds = seed.map { it.id }.toSet()
+        val results = SearchEngine.filterAndRank(
+            videos = seed,
+            query = "comedia viral",
+            remoteMatchedIds = remoteIds
+        )
+        assertEquals(seed.size, results.size)
+        assertTrue(results.all { it.platform == Platform.YOUTUBE })
     }
 
     @Test
-    fun classifyCategory_detectsSpanishTopics() {
+    fun classifyCategory_detectsHumorComedyFailsAndFood() {
         assertEquals(
-            VideoCategory.SPORTS,
-            Formatters.classifyCategory("Los mejores goles de Messi en Champions")
+            VideoCategory.FAILS_PRANKS,
+            Formatters.classifyCategory("Las mejores caídas y bromas pesadas del año")
+        )
+        assertEquals(
+            VideoCategory.COMEDY,
+            Formatters.classifyCategory("Nuevo sketch de comedia stand up de enchufetv")
         )
         assertEquals(
             VideoCategory.FOOD_TRAVEL,

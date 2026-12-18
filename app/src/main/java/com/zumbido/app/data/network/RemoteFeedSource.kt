@@ -45,7 +45,9 @@ class RemoteFeedSource(
     suspend fun loadBundledFallbackFeed(): List<ViralVideo> = withContext(Dispatchers.IO) {
         runCatching {
             val raw = context.assets.open(BUNDLED_ASSET_NAME).bufferedReader().use { it.readText() }
-            json.decodeFromString<RemoteFeedEnvelope>(raw).videos.map(::sanitizeVideo)
+            json.decodeFromString<RemoteFeedEnvelope>(raw).videos
+                .map(::sanitizeVideo)
+                .filter { com.zumbido.app.util.ContentFilter.isAllowedInMainFeed(it) }
         }.getOrDefault(emptyList())
     }
 
@@ -53,7 +55,7 @@ class RemoteFeedSource(
         val raw = runCatching {
             val req = Request.Builder()
                 .url("$REMOTE_FEED_URL?t=${System.currentTimeMillis() / 60_000L}")
-                .header("User-Agent", "Zumbido-Android/1.3")
+                .header("User-Agent", "Zumbido-Android/1.7")
                 .header("Cache-Control", "no-cache")
                 .build()
             client.newCall(req).execute().use { resp ->
@@ -62,7 +64,9 @@ class RemoteFeedSource(
         }.getOrNull() ?: return@withContext emptyList()
 
         runCatching {
-            json.decodeFromString<RemoteFeedEnvelope>(raw).videos.map(::sanitizeVideo)
+            json.decodeFromString<RemoteFeedEnvelope>(raw).videos
+                .map(::sanitizeVideo)
+                .filter { com.zumbido.app.util.ContentFilter.isAllowedInMainFeed(it) }
         }.getOrDefault(emptyList())
     }
 

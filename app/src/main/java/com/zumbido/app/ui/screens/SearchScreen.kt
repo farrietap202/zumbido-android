@@ -239,7 +239,7 @@ fun SearchScreen(
                     }
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(VideoCategory.entries) { cat ->
+                        items(VideoCategory.visibleEntries) { cat ->
                             ZumbidoFilterChip(
                                 label = "${cat.emoji} ${cat.displayName}",
                                 selected = searchState.selectedCategory == cat,

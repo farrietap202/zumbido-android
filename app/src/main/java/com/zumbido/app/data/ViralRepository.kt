@@ -11,7 +11,9 @@ import com.zumbido.app.data.network.TikTokLiveSource
 import com.zumbido.app.data.network.YouTubeLiveSource
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.Platform
+import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.util.ContentFilter
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,11 +21,11 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Unlimited Multi-Platform Spanish Viral Repository:
- * - ZERO artificial caps on total videos or search results
- * - Dedicated Spanish Humor, Comedy, Memes & All-Topics discovery across all 4 networks
- * - True YouTube continuation-token pagination for endless search & home browsing
- * - On-demand PlaybackResolver & universal VideoDownloader support
+ * Trend, Humor, Comedia & Viral Entertainment Multi-Platform Repository:
+ * - Strictly filters out Music Videos and Sports from Home & Zapping feeds
+ * - Unlimited pagination across TikTok, Instagram, Facebook, and YouTube
+ * - Real YouTube continuation-token search pagination
+ * - Universal MP4 downloader & on-demand PlaybackResolver
  */
 class ViralRepository(
     context: Context,
@@ -39,28 +41,28 @@ class ViralRepository(
     val videoDownloader = VideoDownloader(context, okHttpClient, playbackResolver)
     val urlParser = DirectUrlParser(okHttpClient)
 
-    // Stores real YouTube continuation tokens per search query for truly unlimited search pagination!
     private val ytSearchContinuations = ConcurrentHashMap<String, String>()
 
+    // 100% focused on Trends, Humor, Comedia, Memes, Fails, Bromas, Sketches & Curiosidades (ZERO music/sports!)
     private val ytEndlessTopics = listOf(
         "humor latino memes graciosos viral español",
         "comedia sketches chistes risa español",
         "videos graciosos caidas fails viral español",
-        "musica latina tendencia reggaeton oficial",
-        "goles futbol jugadas virales español",
-        "curiosidades increibles datos ciencia español",
-        "recetas faciles rapidas comida deliciosa",
-        "gaming español mejores momentos clips graciosos",
-        "podcasts virales entrevistas historias español",
-        "tecnologia trucos celular android ia",
-        "shorts virales comedia mexico españa argentina",
-        "viajes lugares increibles vlog español",
-        "reacciones graciosas virales stream español",
         "stand up comedy comedia latina mejores chistes",
+        "bromas pesadas pranks graciosos español",
+        "trends virales retos graciosos español",
         "animales graciosos videos tiernos viral español",
-        "retos bromas pesadas virales español",
-        "deportes momentos epicos futbol boxeo español",
-        "parodias imitaciones humor español"
+        "curiosidades increibles datos ciencia misterio español",
+        "storytime chisme anecdotas graciosas español",
+        "reacciones graciosas virales stream español",
+        "parodias imitaciones comedia español",
+        "shorts virales comedia mexico españa argentina",
+        "recetas faciles rapidas comida callejera viral",
+        "gaming español momentos graciosos fails clips",
+        "podcasts comedia entrevistas graciosas español",
+        "trucos celular tecnologia hacks virales español",
+        "cosas de papas mamas latinas humor comedia",
+        "experimentos locos curiosidades virales español"
     )
 
     suspend fun loadInitialInstantFeed(): List<ViralVideo> {
@@ -69,10 +71,12 @@ class ViralRepository(
             .filterNot { it.id.startsWith("tt_yt_") || it.id.startsWith("ig_yt_") || it.id.startsWith("fb_yt_") }
             .filterNot { it.embedUrl?.contains("/embed/v2/=es") == true }
             .map { remoteFeedSource.sanitizeVideo(it) }
+            .filter { ContentFilter.isAllowedInMainFeed(it) }
 
-        // Always merge bundled mega-seed + disk cache so upgrading from older versions
-        // IMMEDIATELY unlocks the full 350+ multi-platform catalog on millisecond 0!
-        val mergedPool = (cached + bundled + CuratedHispanicSeed.initialCatalog).distinctBy { it.id }
+        val mergedPool = (cached + bundled + CuratedHispanicSeed.initialCatalog)
+            .filter { ContentFilter.isAllowedInMainFeed(it) }
+            .distinctBy { it.id }
+
         return interleaveLists(
             listOf(
                 mergedPool.filter { it.platform == Platform.TIKTOK },
@@ -90,56 +94,66 @@ class ViralRepository(
         val bundledDeferred = async {
             remoteFeedSource.loadBundledFallbackFeed()
         }
-        val ytTrendingDeferred = async {
-            withTimeoutOrNull(10_000L) { youtubeSource.fetchTrending(region, maxItems = 24) }.orEmpty()
-        }
         val ytHumorDeferred = async {
             withTimeoutOrNull(10_000L) {
                 youtubeSource.searchSpanishVideos(
                     query = "humor latino comedia memes graciosos viral español",
                     region = region,
                     targetPlatform = Platform.YOUTUBE,
-                    maxItems = 24
+                    maxItems = 26
                 )
-            }.orEmpty()
+            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
         }
-        val ytShortsDeferred = async {
+        val ytComedyDeferred = async {
             withTimeoutOrNull(10_000L) {
                 youtubeSource.searchSpanishVideos(
-                    query = "shorts virales curiosidades recetas futbol español",
+                    query = "sketches comedia stand up fails bromas risa español",
                     region = region,
                     targetPlatform = Platform.YOUTUBE,
-                    maxItems = 22
+                    maxItems = 24
                 )
-            }.orEmpty()
+            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
+        }
+        val ytTrendsDeferred = async {
+            withTimeoutOrNull(10_000L) {
+                youtubeSource.searchSpanishVideos(
+                    query = "trends virales curiosidades retos shorts graciosos español",
+                    region = region,
+                    targetPlatform = Platform.YOUTUBE,
+                    maxItems = 24
+                )
+            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
         }
         val tikTokLiveDeferred = async {
             withTimeoutOrNull(14_000L) {
                 tikTokSource.fetchTrending(region, pageOffset = 0, count = 48)
-            }.orEmpty()
+            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
         }
         val instagramLiveDeferred = async {
             withTimeoutOrNull(12_000L) {
                 instagramSource.fetchLiveReels(region, pageOffset = 0, maxTotal = 28)
-            }.orEmpty()
+            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
         }
         val facebookLiveDeferred = async {
             withTimeoutOrNull(13_000L) {
-                facebookSource.fetchLiveVideos(region, pageOffset = 0, maxTotal = 54)
-            }.orEmpty()
+                facebookSource.fetchLiveVideos(region, pageOffset = 0, maxTotal = 56)
+            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
         }
 
         val remoteCdn = remoteCdnDeferred.await()
         val bundled = bundledDeferred.await()
-        val cdnPool = if (remoteCdn.size >= 12) (remoteCdn + bundled).distinctBy { it.id } else bundled
+        val cdnPool = (remoteCdn + bundled)
+            .filter { ContentFilter.isAllowedInMainFeed(it) }
+            .distinctBy { it.id }
 
         val ytItems = (
-            ytTrendingDeferred.await() +
-                ytHumorDeferred.await() +
-                ytShortsDeferred.await() +
+            ytHumorDeferred.await() +
+                ytComedyDeferred.await() +
+                ytTrendsDeferred.await() +
                 cdnPool.filter { it.platform == Platform.YOUTUBE }
             ).distinctBy { it.id }
             .ifEmpty { CuratedHispanicSeed.initialCatalog }
+
         val ttItems = (tikTokLiveDeferred.await() + cdnPool.filter { it.platform == Platform.TIKTOK })
             .distinctBy { it.id }
         val igItems = (instagramLiveDeferred.await() + cdnPool.filter { it.platform == Platform.INSTAGRAM })
@@ -153,29 +167,26 @@ class ViralRepository(
         finalFeed
     }
 
-    /**
-     * Unlimited "Cargar más videos" pagination across all 4 platforms.
-     * Fetches 2 diverse YouTube topics + fresh regional TikToks + deeper Instagram Reels +
-     * next batch of Hispanic Facebook pages (with up to 12 videos per page) on EVERY call!
-     */
     suspend fun loadMoreViralVideos(
         page: Int,
         region: HispanicRegion,
         selectedPlatform: Platform?,
-        selectedCategory: com.zumbido.app.model.VideoCategory = com.zumbido.app.model.VideoCategory.ALL,
+        selectedCategory: VideoCategory = VideoCategory.ALL,
         existingIds: Set<String>
     ): List<ViralVideo> = coroutineScope {
         val categoryQuery = when (selectedCategory) {
-            com.zumbido.app.model.VideoCategory.ALL -> null
-            com.zumbido.app.model.VideoCategory.HUMOR -> "humor latino comedia memes chistes risa español"
-            com.zumbido.app.model.VideoCategory.MUSIC_DANCE -> "musica latina reggaeton baile canciones virales"
-            com.zumbido.app.model.VideoCategory.SPORTS -> "futbol goles deportes jugadas virales español"
-            com.zumbido.app.model.VideoCategory.GAMING -> "gaming español videojuegos clips graciosos stream"
-            com.zumbido.app.model.VideoCategory.CURIOSITIES -> "curiosidades datos increibles ciencia misterio español"
-            com.zumbido.app.model.VideoCategory.FOOD_TRAVEL -> "recetas cocina comida facil viajes español"
-            com.zumbido.app.model.VideoCategory.TECH -> "tecnologia trucos celular android iphone ia español"
-            com.zumbido.app.model.VideoCategory.PODCAST_REACTIONS -> "podcasts entrevistas reacciones virales español"
-            com.zumbido.app.model.VideoCategory.SHORTS_REELS -> "shorts virales graciosos español"
+            VideoCategory.ALL -> null
+            VideoCategory.HUMOR -> "humor latino memes chistes risa español"
+            VideoCategory.COMEDY -> "comedia sketches stand up parodias monologos español"
+            VideoCategory.TRENDS -> "trends virales retos challenge tendencia español"
+            VideoCategory.FAILS_PRANKS -> "fails caidas bromas pesadas pranks graciosos español"
+            VideoCategory.CURIOSITIES -> "curiosidades datos increibles ciencia misterio español"
+            VideoCategory.PODCAST_REACTIONS -> "podcasts comedia storytime chisme reacciones español"
+            VideoCategory.FOOD_TRAVEL -> "recetas comida callejera retos cocina viral español"
+            VideoCategory.GAMING -> "gaming español momentos graciosos fails clips stream"
+            VideoCategory.TECH -> "tecnologia trucos celular hacks apps virales español"
+            VideoCategory.SHORTS_REELS -> "shorts virales humor comedia graciosos español"
+            else -> "humor comedia trends virales español"
         }
 
         val jobs = buildList {
@@ -188,9 +199,9 @@ class ViralRepository(
                         1 -> " nuevo viral"
                         2 -> " mejores momentos"
                         3 -> " tendencia 2026"
-                        else -> " recopilacion clips"
+                        else -> " recopilacion graciosos"
                     }
-                    val forcedCat = selectedCategory.takeIf { it != com.zumbido.app.model.VideoCategory.ALL }
+                    val forcedCat = selectedCategory.takeIf { it != VideoCategory.ALL && it.visibleInUi }
                     val a = withTimeoutOrNull(9_000L) {
                         youtubeSource.searchSpanishVideos("$t1$variation", region, Platform.YOUTUBE, forcedCategory = forcedCat, maxItems = 28)
                     }.orEmpty()
@@ -203,34 +214,35 @@ class ViralRepository(
                             maxItems = 26
                         )
                     }.orEmpty()
-                    (a + b).distinctBy { it.id }
+                    (a + b).filter { ContentFilter.isAllowedInMainFeed(it) }.distinctBy { it.id }
                 })
             }
             if (selectedPlatform == null || selectedPlatform == Platform.TIKTOK) {
                 add(async {
                     withTimeoutOrNull(13_000L) {
                         tikTokSource.fetchTrending(region, pageOffset = page, count = 36)
-                    }.orEmpty()
+                    }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
             if (selectedPlatform == null || selectedPlatform == Platform.INSTAGRAM) {
                 add(async {
-                    if (categoryQuery != null) {
-                        withTimeoutOrNull(12_000L) {
-                            instagramSource.searchLiveReels(categoryQuery, region, maxTotal = 20)
+                    val list = if (categoryQuery != null) {
+                        withTimeoutOrNull(11_000L) {
+                            instagramSource.searchLiveReels(categoryQuery, region, maxTotal = 18)
                         }.orEmpty() + withTimeoutOrNull(10_000L) {
-                            instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 20)
+                            instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 18)
                         }.orEmpty()
                     } else {
                         withTimeoutOrNull(12_000L) {
                             instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 24)
                         }.orEmpty()
                     }
+                    list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
             if (selectedPlatform == null || selectedPlatform == Platform.FACEBOOK) {
                 add(async {
-                    if (categoryQuery != null) {
+                    val list = if (categoryQuery != null) {
                         withTimeoutOrNull(12_000L) {
                             facebookSource.searchLiveVideos(categoryQuery, maxTotal = 42)
                         }.orEmpty()
@@ -239,6 +251,7 @@ class ViralRepository(
                             facebookSource.fetchLiveVideos(region, pageOffset = page, maxTotal = 48)
                         }.orEmpty()
                     }
+                    list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
         }
@@ -249,13 +262,6 @@ class ViralRepository(
             .distinctBy { it.id }
     }
 
-    /**
-     * Unlimited Deep Search across all 4 platforms:
-     * - Page 0: Runs exact query + Spanish viral variation in parallel on YouTube (storing the real
-     *   YouTube continuation token!), plus TikTok, Instagram RSS, and 8 matched Hispanic Facebook pages.
-     * - Page 1..∞: Follows the real YouTube continuation token + loads more TikTok/Instagram/Facebook
-     *   matches with ZERO cap!
-     */
     suspend fun searchLiveAcrossPlatforms(
         query: String,
         region: HispanicRegion,
@@ -281,7 +287,7 @@ class ViralRepository(
                         }
                         p1?.continuationToken?.let { ytSearchContinuations[tokenKey] = it }
                         val p2 = withTimeoutOrNull(8_500L) {
-                            youtubeSource.searchSpanishVideos("$trimmed viral humor shorts español", region, Platform.YOUTUBE, maxItems = 20)
+                            youtubeSource.searchSpanishVideos("$trimmed humor viral shorts español", region, Platform.YOUTUBE, maxItems = 22)
                         }.orEmpty()
                         ((p1?.videos.orEmpty()) + p2).distinctBy { it.id }
                     } else {
@@ -299,9 +305,9 @@ class ViralRepository(
                         } else {
                             val extraTag = when (page % 5) {
                                 1 -> "gracioso humor español"
-                                2 -> "mejores momentos viral"
+                                2 -> "comedia viral español"
                                 3 -> "shorts reels español"
-                                4 -> "latino comedia tendencia"
+                                4 -> "latino tendencia"
                                 else -> "nuevo viral 2026 español"
                             }
                             withTimeoutOrNull(8_500L) {
@@ -319,25 +325,27 @@ class ViralRepository(
                     val regionalMore = withTimeoutOrNull(8_000L) {
                         tikTokSource.fetchTrending(region, pageOffset = page + 1, count = 24)
                     }.orEmpty()
-                    (searchHits + regionalMore).distinctBy { it.id }
+                    (searchHits + regionalMore).filter { ContentFilter.isAllowedInMainFeed(it) }.distinctBy { it.id }
                 })
             }
             if (platformFilter == null || platformFilter == Platform.INSTAGRAM) {
                 add(async {
-                    if (page == 0) {
+                    val list = if (page == 0) {
                         withTimeoutOrNull(8_000L) { instagramSource.searchLiveReels(trimmed, region, maxTotal = 16) }.orEmpty()
                     } else {
                         withTimeoutOrNull(8_000L) { instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 14) }.orEmpty()
                     }
+                    list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
             if (platformFilter == null || platformFilter == Platform.FACEBOOK) {
                 add(async {
-                    if (page == 0) {
+                    val list = if (page == 0) {
                         withTimeoutOrNull(8_500L) { facebookSource.searchLiveVideos(trimmed, maxTotal = 36) }.orEmpty()
                     } else {
                         withTimeoutOrNull(8_500L) { facebookSource.fetchLiveVideos(region, pageOffset = page, maxTotal = 28) }.orEmpty()
                     }
+                    list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
         }

@@ -419,7 +419,7 @@ fun HomeScreen(
                     }
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        items(VideoCategory.entries) { cat ->
+                        items(VideoCategory.visibleEntries) { cat ->
                             ZumbidoFilterChip(
                                 label = "${cat.emoji} ${cat.displayName}",
                                 selected = homeState.selectedCategory == cat,

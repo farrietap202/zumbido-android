@@ -125,22 +125,24 @@ object Formatters {
     ): VideoCategory {
         val text = " " + normalizeForSearch("$title $author ${tags.joinToString(" ")}") + " "
         return when {
-            containsAnyWord(text, "bzrp", "music", "musica", "oficial", "official", "cancion", "reggaeton", "baile", "dance", "cumbia", "salsa", "corrido", "rap", "concierto", "karol", "bad bunny", "shakira", "feid", "peso pluma", "quevedo") ->
-                VideoCategory.MUSIC_DANCE
-            containsAnyWord(text, "futbol", "gol", "goles", "messi", "real madrid", "barcelona", "champions", "velada", "boxeo", "nba", "f1", "deporte", "penal", "liga", "seleccion", "deportes") ->
-                VideoCategory.SPORTS
+            containsAnyWord(text, "fail", "fails", "caida", "caidas", "broma", "bromas", "prank", "susto", "tropezon", "chistoso", "blooper", "bloopers") ->
+                VideoCategory.FAILS_PRANKS
+            containsAnyWord(text, "sketch", "sketches", "stand up", "standup", "monologo", "comedia", "comediante", "parodia", "imitacion", "enchufetv", "backdoor", "werevertumorro", "cotorrisa", "chumel", "pulso", "hormiguero") ->
+                VideoCategory.COMEDY
+            containsAnyWord(text, "meme", "memes", "humor", "risa", "gracioso", "chiste", "chistes", "mama latina", "jaja", "funny", "funnyreels", "deforma", "memelas") ->
+                VideoCategory.HUMOR
+            containsAnyWord(text, "trend", "trends", "reto", "retos", "challenge", "pov", "parati", "fyp", "viral", "virales", "tendencia", "coreanovlogs") ->
+                VideoCategory.TRENDS
             containsAnyWord(text, "minecraft", "fortnite", "gta", "valorant", "free fire", "roblox", "gameplay", "rubius", "auron", "vegetta", "ibai", "elxokas", "thegrefg", "spreen", "gaming", "stream", "twitch", "videojuego") ->
                 VideoCategory.GAMING
-            containsAnyWord(text, "receta", "cocina", "comida", "tacos", "asado", "viaje", "viajando", "luisito", "chef", "postre", "street food", "probando comida", "restaurante", "pizza") ->
+            containsAnyWord(text, "receta", "cocina", "comida", "tacos", "asado", "viaje", "viajando", "luisito", "chef", "postre", "street food", "probando comida", "restaurante", "pizza", "kiwilimon", "garnacha") ->
                 VideoCategory.FOOD_TRAVEL
-            containsAnyWord(text, "iphone", "android", "samsung", "xiaomi", "tecnologia", "inteligencia artificial", "ia", "review", "unboxing", "celular", "pc gamer", "app", "truco celular") ->
+            containsAnyWord(text, "iphone", "android", "samsung", "xiaomi", "tecnologia", "inteligencia artificial", "ia", "review", "unboxing", "celular", "pc gamer", "app", "truco", "trucos") ->
                 VideoCategory.TECH
-            containsAnyWord(text, "podcast", "entrevista", "reaccion", "reaccionando", "charla", "the wild project", "jordi wild", "critica", "debate", "historia real", "storytime") ->
+            containsAnyWord(text, "podcast", "entrevista", "reaccion", "reaccionando", "charla", "chisme", "storytime", "critica", "debate", "historia real", "untalfredo", "yordi", "badabun", "venga", "despierta", "telemundo") ->
                 VideoCategory.PODCAST_REACTIONS
-            containsAnyWord(text, "dato curioso", "curiosidades", "sabias que", "misterio", "ciencia", "experimento", "top 10", "increible", "espacio", "historia", "datos", "psicologia") ->
+            containsAnyWord(text, "dato curioso", "curiosidades", "sabias que", "misterio", "ciencia", "experimento", "top 10", "increible", "espacio", "historia", "datos", "psicologia", "pictoline", "playground", "sopitas") ->
                 VideoCategory.CURIOSITIES
-            containsAnyWord(text, "humor", "meme", "memes", "risa", "gracioso", "comedia", "broma", "chiste", "chistes", "parodia", "sketch", "fail", "fails", "caida", "mama latina", "latino", "jaja", "prank") ->
-                VideoCategory.HUMOR
             durationSeconds in 1..65 || platform == Platform.TIKTOK || platform == Platform.INSTAGRAM || containsAnyWord(text, "short", "shorts", "reel", "reels", "tiktok") ->
                 VideoCategory.SHORTS_REELS
             else -> VideoCategory.HUMOR

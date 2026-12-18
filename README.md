@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/farrietap202/zumbido-android/releases/latest">
-    <img src="https://img.shields.io/badge/Descargar_APK-v1.6.0_Universal-FF2E63?style=for-the-badge&logo=android&logoColor=white" alt="Descargar APK" />
+    <img src="https://img.shields.io/badge/Descargar_APK-v1.7.0_Universal-FF2E63?style=for-the-badge&logo=android&logoColor=white" alt="Descargar APK" />
   </a>
   <img src="https://img.shields.io/badge/Android-7.0%2B_(API_24)-00C9A7?style=for-the-badge" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/Android_TV-Compatible-7B61FF?style=for-the-badge" alt="Android TV" />
@@ -21,7 +21,7 @@
 
 ## 📥 Descarga Directa (APK Listo para Instalar)
 
-👉 **[Descargar Zumbido-v1.6.0-universal.apk](https://github.com/farrietap202/zumbido-android/releases/download/v1.6.0/Zumbido-v1.6.0-universal.apk)**
+👉 **[Descargar Zumbido-v1.7.0-universal.apk](https://github.com/farrietap202/zumbido-android/releases/download/v1.7.0/Zumbido-v1.7.0-universal.apk)**
 
 Compatible con:
 - 📱 **Teléfonos Android** (vertical y horizontal, pantallas pequeñas a grandes)

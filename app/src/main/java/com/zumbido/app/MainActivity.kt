@@ -603,7 +603,10 @@ private fun TabContentHost(
             favoriteIds = favoriteIds,
             preferences = preferences,
             adaptive = adaptive,
-            onOpenVideo = viewModel::openVideo,
+            onResolveInlineVideo = viewModel::resolveForInlineZapping,
+            onCapturedMediaUrl = viewModel::registerCapturedMediaUrl,
+            onLoadMore = viewModel::loadMoreHomeVideos,
+            onOpenFullDetails = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onDownloadVideo = viewModel::downloadVideo,
             onShareVideo = onShareVideo

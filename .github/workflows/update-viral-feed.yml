@@ -2,7 +2,7 @@ name: Update Live Viral Feed
 
 on:
   schedule:
-    - cron: '0 */4 * * *'
+    - cron: '0 */2 * * *'
   workflow_dispatch:
 
 permissions:

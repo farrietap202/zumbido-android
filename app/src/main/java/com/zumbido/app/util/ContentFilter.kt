@@ -1,0 +1,60 @@
+package com.zumbido.app.util
+
+import com.zumbido.app.model.VideoCategory
+import com.zumbido.app.model.ViralVideo
+
+/**
+ * Enforces Zumbido's core viral focus: Trends, Humor, Comedia, Memes, Fails, Sketches,
+ * Curiosidades, and viral entertainment — strictly filtering out Music Videos and Sports.
+ */
+object ContentFilter {
+
+    private val musicBlockedTerms = listOf(
+        "official video", "video oficial", "music video", "videoclip", "lyric video",
+        "official audio", "audio oficial", "bzrp", "music sessions", "vevo",
+        "reggaeton", "cancion oficial", "album completo", "concierto en vivo",
+        "karol g", "shakira", "bad bunny", "luis fonsi", "daddy yankee",
+        "peso pluma", "feid", "quevedo", "maluma", "j balvin", "rauw alejandro",
+        "enrique iglesias", "ozuna", "anuel aa", "nicki minaj", "arcangel",
+        "bizarrap", "corrido tumbado", "corridos tumbados", "cumbia mix",
+        "salsa mix", "bachata", "estreno musical", "video musical", "single oficial",
+        "spotify", "billboard", "grammy", "latin grammy", "tour 2025", "tour 2026"
+    )
+
+    private val sportsBlockedTerms = listOf(
+        "futbol", "golazo", "goles", "real madrid", "fc barcelona", "barcelona",
+        "laliga", "la liga", "champions league", "champions", "espn", "chiringuito",
+        "messi", "cristiano ronaldo", "mbappe", "vinicius", "neymar", "haaland",
+        "nba", "boxeo", "ufc", "formula 1", "f1", "partido completo", "resumen partido",
+        "penal", "penalti", "estadio", "seleccion mexicana", "seleccion argentina",
+        "seleccion espanola", "deporte", "deportes", "serie a", "premier league",
+        "acmilan", "ac milan", "napoli", "napolimilan", "tiktokcalcio", "calcio",
+        "liga mx", "copa america", "mundial", "tenis", "beisbol", "nfl", "fifa",
+        "libertadores", "boca juniors", "river plate", "atletico de madrid",
+        "el clasico", "fichajes", "balon de oro", "deportivo", "cancha"
+    )
+
+    fun isBlockedMusicOrSports(
+        title: String,
+        author: String = "",
+        tags: List<String> = emptyList(),
+        category: VideoCategory? = null
+    ): Boolean {
+        if (category == VideoCategory.MUSIC_DANCE || category == VideoCategory.SPORTS) {
+            return true
+        }
+        val padded = " " + Formatters.normalizeForSearch("$title $author ${tags.joinToString(" ")}") + " "
+        if (musicBlockedTerms.any { padded.contains(" $it ") }) return true
+        if (sportsBlockedTerms.any { padded.contains(" $it ") }) return true
+        return false
+    }
+
+    fun isAllowedInMainFeed(video: ViralVideo): Boolean {
+        return !isBlockedMusicOrSports(
+            title = video.title,
+            author = "${video.creatorName} ${video.creatorHandle}",
+            tags = video.tags,
+            category = video.category
+        )
+    }
+}
