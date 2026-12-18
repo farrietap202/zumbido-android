@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.zumbido.app.data.UpdateCheckStatus
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.LayoutStyle
 import com.zumbido.app.model.Platform
@@ -78,6 +80,7 @@ fun HomeScreen(
     filteredVideos: List<ViralVideo>,
     topTrending: List<ViralVideo>,
     favoriteIds: Set<String>,
+    updateStatus: UpdateCheckStatus,
     preferences: UserPreferences,
     adaptive: AdaptiveUiInfo,
     onSelectPlatform: (Platform?) -> Unit,
@@ -87,6 +90,7 @@ fun HomeScreen(
     onReshuffle: () -> Unit,
     onSurpriseMe: () -> Unit,
     onRefresh: () -> Unit,
+    onCheckAppUpdate: () -> Unit,
     onQuickToggleTheme: () -> Unit,
     onOpenImportUrl: () -> Unit,
     onOpenVideo: (ViralVideo) -> Unit,
@@ -117,6 +121,15 @@ fun HomeScreen(
             )
             Spacer(Modifier.weight(1f))
             ActionCircleButton(
+                icon = Icons.Rounded.SystemUpdate,
+                contentDescription = "Actualizar app",
+                onClick = onCheckAppUpdate,
+                tint = if (updateStatus is UpdateCheckStatus.Available) Color.White else MaterialTheme.colorScheme.onSurface,
+                containerColor = if (updateStatus is UpdateCheckStatus.Available) ext.accentPrimary else ext.subtleSurface,
+                size = 40.dp,
+                animationsEnabled = preferences.animationsEnabled
+            )
+            ActionCircleButton(
                 icon = Icons.Rounded.Link,
                 contentDescription = "Pegar enlace viral",
                 onClick = onOpenImportUrl,
@@ -132,11 +145,44 @@ fun HomeScreen(
             )
             ActionCircleButton(
                 icon = Icons.Rounded.Refresh,
-                contentDescription = "Actualizar virales",
+                contentDescription = "Recargar videos",
                 onClick = onRefresh,
                 size = 40.dp,
                 animationsEnabled = preferences.animationsEnabled
             )
+        }
+
+        if (updateStatus is UpdateCheckStatus.Available) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = ext.accentPrimary.copy(alpha = 0.18f),
+                border = BorderStroke(1.dp, ext.accentPrimary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = adaptive.horizontalPadding, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .tvFocusRing(shape = RoundedCornerShape(14.dp))
+                    .clickable(onClick = onCheckAppUpdate)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = ext.accentPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Nueva actualización v${updateStatus.release.versionName} disponible · Toca para actualizar",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2
+                    )
+                }
+            }
         }
 
         if (homeState.isRefreshing) {

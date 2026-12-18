@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zumbido.app.ZumbidoApplication
 import com.zumbido.app.data.SearchEngine
+import com.zumbido.app.data.UpdateCheckStatus
+import com.zumbido.app.data.UpdateReleaseInfo
 import com.zumbido.app.model.DurationFilter
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.Platform
@@ -50,6 +52,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
     private val app = application as ZumbidoApplication
     private val settingsRepo = app.settingsRepository
     private val viralRepo = app.viralRepository
+    val appUpdater = app.appUpdater
 
     val preferences: StateFlow<UserPreferences> = settingsRepo.preferencesFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserPreferences())
@@ -80,6 +83,12 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
 
     private val _sleepTimerExpired = MutableStateFlow(false)
     val sleepTimerExpired: StateFlow<Boolean> = _sleepTimerExpired.asStateFlow()
+
+    private val _updateStatus = MutableStateFlow<UpdateCheckStatus>(UpdateCheckStatus.Idle)
+    val updateStatus: StateFlow<UpdateCheckStatus> = _updateStatus.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
 
     private var searchDebounceJob: Job? = null
     private var sleepTimerJob: Job? = null
@@ -135,6 +144,7 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
             }
             refreshFeed(initialPrefs.region, silent = false)
             refreshCacheSize()
+            checkForAppUpdate(showDialogIfChecked = false)
             if (initialPrefs.sleepTimerMinutes > 0) {
                 armSleepTimer(initialPrefs.sleepTimerMinutes)
             }
@@ -365,6 +375,50 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
             val remaining = settingsRepo.clearAppCaches()
             _cacheSizeBytes.value = remaining
             showToast("Caché optimizada y limpiada")
+        }
+    }
+
+    fun checkForAppUpdate(showDialogIfChecked: Boolean = true) {
+        viewModelScope.launch {
+            if (showDialogIfChecked) {
+                _showUpdateDialog.value = true
+                _updateStatus.value = UpdateCheckStatus.Checking
+            }
+            val result = appUpdater.checkForUpdate()
+            _updateStatus.value = result
+            if (!showDialogIfChecked && result !is UpdateCheckStatus.Available) {
+                // Keep quiet on automatic startup check unless an update is actually available
+                if (result is UpdateCheckStatus.Error) {
+                    _updateStatus.value = UpdateCheckStatus.Idle
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        _showUpdateDialog.value = true
+        if (_updateStatus.value is UpdateCheckStatus.Idle) {
+            checkForAppUpdate(showDialogIfChecked = true)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _showUpdateDialog.value = false
+    }
+
+    fun downloadUpdate(release: UpdateReleaseInfo, onDownloaded: (java.io.File) -> Unit) {
+        viewModelScope.launch {
+            _showUpdateDialog.value = true
+            _updateStatus.value = UpdateCheckStatus.Downloading(release, 0f, 0f, release.apkSizeBytes / (1024f * 1024f))
+            val res = appUpdater.downloadUpdateApk(release) { progress, downloadedMb, totalMb ->
+                _updateStatus.value = UpdateCheckStatus.Downloading(release, progress, downloadedMb, totalMb)
+            }
+            res.onSuccess { apkFile ->
+                _updateStatus.value = UpdateCheckStatus.ReadyToInstall(release, apkFile)
+                onDownloaded(apkFile)
+            }.onFailure { err ->
+                _updateStatus.value = UpdateCheckStatus.Error(err.localizedMessage ?: "Error al descargar la actualización")
+            }
         }
     }
 

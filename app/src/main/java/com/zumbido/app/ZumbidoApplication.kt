@@ -6,6 +6,7 @@ import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import coil.request.CachePolicy
+import com.zumbido.app.data.AppUpdater
 import com.zumbido.app.data.SettingsRepository
 import com.zumbido.app.data.ViralRepository
 import okhttp3.OkHttpClient
@@ -19,12 +20,14 @@ class ZumbidoApplication : Application(), ImageLoaderFactory {
         private set
     lateinit var viralRepository: ViralRepository
         private set
+    lateinit var appUpdater: AppUpdater
+        private set
 
     override fun onCreate() {
         super.onCreate()
         okHttpClient = OkHttpClient.Builder()
             .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(14, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
@@ -32,7 +35,8 @@ class ZumbidoApplication : Application(), ImageLoaderFactory {
             .build()
 
         settingsRepository = SettingsRepository(applicationContext)
-        viralRepository = ViralRepository(okHttpClient, settingsRepository)
+        viralRepository = ViralRepository(applicationContext, okHttpClient, settingsRepository)
+        appUpdater = AppUpdater(applicationContext, okHttpClient)
     }
 
     override fun newImageLoader(): ImageLoader {

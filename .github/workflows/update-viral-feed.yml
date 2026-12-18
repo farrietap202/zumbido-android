@@ -1,0 +1,26 @@
+name: Update Live Viral Feed
+
+on:
+  schedule:
+    - cron: '0 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-feed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Collect real TikTok, Instagram, and Facebook Spanish viral videos
+        run: python scripts/update_feed.py
+      - name: Commit updated viral feed
+        run: |
+          git config user.name "zumbido-bot"
+          git config user.email "zumbido-bot@users.noreply.github.com"
+          git add feeds/viral_feed.json
+          git diff --staged --quiet || (git commit -m "chore: update live 4-network viral feed" && git push)

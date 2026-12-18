@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zumbido.app.BuildConfig
+import com.zumbido.app.data.UpdateCheckStatus
 import com.zumbido.app.model.AccentPalette
 import com.zumbido.app.model.BadgeStyle
 import com.zumbido.app.model.CardCornerStyle
@@ -70,8 +72,10 @@ import java.util.Locale
 fun SettingsScreen(
     preferences: UserPreferences,
     cacheSizeBytes: Long,
+    updateStatus: UpdateCheckStatus,
     adaptive: AdaptiveUiInfo,
     onUpdatePreferences: ((UserPreferences) -> UserPreferences) -> Unit,
+    onCheckAppUpdate: () -> Unit,
     onClearCaches: () -> Unit,
     onClearHistory: () -> Unit,
     onOpenGitHub: () -> Unit,
@@ -342,7 +346,46 @@ fun SettingsScreen(
             }
         }
 
-        // 5. Diagnóstico y Acerca de
+        // 5. Actualizaciones de la App (OTA desde GitHub Releases)
+        item {
+            val statusText = when (updateStatus) {
+                is UpdateCheckStatus.Available -> "¡Nueva versión v${updateStatus.release.versionName} lista para instalar!"
+                is UpdateCheckStatus.UpToDate -> "Tienes la última versión disponible (v${updateStatus.currentVersion})"
+                is UpdateCheckStatus.Checking -> "Consultando GitHub Releases..."
+                is UpdateCheckStatus.Downloading -> "Descargando actualización (${(updateStatus.progress * 100).toInt()}%)..."
+                is UpdateCheckStatus.ReadyToInstall -> "APK descargada y lista para instalar"
+                is UpdateCheckStatus.Error -> updateStatus.message
+                UpdateCheckStatus.Idle -> "Versión instalada: v${BuildConfig.VERSION_NAME} · Actualización directa desde la app"
+            }
+            SettingsCard(title = "Actualizaciones de Zumbido", icon = Icons.Rounded.SystemUpdate) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (updateStatus is UpdateCheckStatus.Available) ext.accentSecondary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = onCheckAppUpdate,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ext.accentPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .tvFocusRing(shape = RoundedCornerShape(14.dp))
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, null, tint = Color.White, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (updateStatus is UpdateCheckStatus.Available) "Actualizar a v${updateStatus.release.versionName}" else "Buscar actualizaciones",
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        // 6. Diagnóstico y Acerca de
         item {
             SettingsCard(title = "Dispositivo y Proyecto Abierto", icon = Icons.Rounded.Devices) {
                 Text(

@@ -1,9 +1,11 @@
 package com.zumbido.app.data
 
+import android.content.Context
 import com.zumbido.app.data.network.CuratedHispanicSeed
 import com.zumbido.app.data.network.DirectUrlParser
 import com.zumbido.app.data.network.FacebookLiveSource
 import com.zumbido.app.data.network.InstagramLiveSource
+import com.zumbido.app.data.network.RemoteFeedSource
 import com.zumbido.app.data.network.TikTokLiveSource
 import com.zumbido.app.data.network.YouTubeLiveSource
 import com.zumbido.app.model.HispanicRegion
@@ -15,16 +17,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 
 /**
- * 100% Authentic Multi-Platform Spanish Viral Repository.
- * Every platform fetches ONLY genuine videos from its real network:
- * - TikTok: TikWM live Spanish regional feeds (direct TikTok CDN MP4 + real stats)
- * - Instagram: Live Spanish Instagram Reels (real instagram.com/reel/{code} + live OpenGraph stats/covers)
- * - Facebook: Live Hispanic public Facebook video pages (direct fbcdn.net MP4 + real stats/covers)
- * - YouTube: Live YouTube InnerTube Spanish Trending & Shorts (youtube.com)
+ * Definitive, 100% Authentic Multi-Platform Spanish Viral Repository.
  *
- * ZERO YouTube videos are ever relabeled as TikTok, Instagram, or Facebook.
+ * Combines 2 real-time layers for every network so NO platform is EVER empty even on
+ * carrier IPs where TikWM/Facebook/Instagram rate-limit mobile connections:
+ *  - Layer A (On-device Live): YouTube InnerTube + TikTok TikWM + Instagram LOS40/OpenGraph + Facebook Public Pages
+ *  - Layer B (Global CDN Live): Auto-updated GitHub feed (feeds/viral_feed.json, refreshed every 4h by GitHub Actions)
+ *    + live TikTok official oEmbed thumbnail refresh + bundled real offline seed asset!
+ *
+ * ZERO YouTube videos are ever disguised as TikTok, Instagram, or Facebook.
  */
 class ViralRepository(
+    context: Context,
     okHttpClient: OkHttpClient,
     private val settingsRepository: SettingsRepository
 ) {
@@ -32,18 +36,36 @@ class ViralRepository(
     private val tikTokSource = TikTokLiveSource(okHttpClient)
     private val instagramSource = InstagramLiveSource(okHttpClient)
     private val facebookSource = FacebookLiveSource(okHttpClient)
+    private val remoteFeedSource = RemoteFeedSource(context, okHttpClient)
     val urlParser = DirectUrlParser(okHttpClient)
 
     suspend fun loadInitialInstantFeed(): List<ViralVideo> {
         val cached = settingsRepository.loadFeedCache()
-            // Discard any legacy v1.0.0 cached items where YT videos had tt_yt_/ig_yt_/fb_yt_ prefixes
             .filterNot { it.id.startsWith("tt_yt_") || it.id.startsWith("ig_yt_") || it.id.startsWith("fb_yt_") }
-        return if (cached.size >= 8) cached else CuratedHispanicSeed.initialCatalog
+        val hasAll4Cached = Platform.entries.all { p -> cached.any { it.platform == p } }
+        if (cached.size >= 16 && hasAll4Cached) return cached
+
+        val bundled = remoteFeedSource.loadBundledFallbackFeed()
+        val combined = interleaveLists(
+            listOf(
+                bundled.filter { it.platform == Platform.TIKTOK },
+                bundled.filter { it.platform == Platform.INSTAGRAM },
+                bundled.filter { it.platform == Platform.FACEBOOK },
+                CuratedHispanicSeed.initialCatalog
+            )
+        )
+        return combined.ifEmpty { CuratedHispanicSeed.initialCatalog }
     }
 
     suspend fun fetchLiveViralFeed(region: HispanicRegion): List<ViralVideo> = coroutineScope {
+        val remoteCdnDeferred = async {
+            withTimeoutOrNull(8_000L) { remoteFeedSource.fetchRemoteGitHubFeed() }.orEmpty()
+        }
+        val bundledDeferred = async {
+            remoteFeedSource.loadBundledFallbackFeed()
+        }
         val ytDeferred = async {
-            withTimeoutOrNull(11_000L) {
+            withTimeoutOrNull(10_000L) {
                 val trending = youtubeSource.fetchTrending(region, maxItems = 18)
                 val shorts = youtubeSource.searchSpanishVideos(
                     query = "shorts virales humor curiosidades español",
@@ -54,43 +76,58 @@ class ViralRepository(
                 (trending + shorts).distinctBy { it.id }
             }.orEmpty()
         }
-
-        val tikTokDeferred = async {
-            withTimeoutOrNull(14_000L) {
-                tikTokSource.fetchTrending(region, count = 24)
+        val tikTokLiveDeferred = async {
+            withTimeoutOrNull(13_000L) {
+                tikTokSource.fetchTrending(region, count = 22)
+            }.orEmpty()
+        }
+        val instagramLiveDeferred = async {
+            withTimeoutOrNull(12_000L) {
+                instagramSource.fetchLiveReels(region, maxTotal = 16)
+            }.orEmpty()
+        }
+        val facebookLiveDeferred = async {
+            withTimeoutOrNull(12_000L) {
+                facebookSource.fetchLiveVideos(region, maxTotal = 20)
             }.orEmpty()
         }
 
-        val instagramDeferred = async {
-            withTimeoutOrNull(14_000L) {
-                instagramSource.fetchLiveReels(region, maxTotal = 18)
-            }.orEmpty()
+        val remoteCdn = remoteCdnDeferred.await()
+        val bundled = bundledDeferred.await()
+        val cdnPool = if (remoteCdn.size >= 12) remoteCdn else (remoteCdn + bundled).distinctBy { it.id }
+
+        val ytItems = ytDeferred.await().ifEmpty { CuratedHispanicSeed.initialCatalog }
+
+        // TikTok: prefer live TikWM (direct MP4!) and always guarantee real TikToks via GitHub CDN + oEmbed thumbs
+        val ttLive = tikTokLiveDeferred.await()
+        val ttCdn = cdnPool.filter { it.platform == Platform.TIKTOK }
+        val ttCombinedRaw = (ttLive + ttCdn).distinctBy { it.id }.take(28)
+        val ttItems = if (ttLive.size < 6 && ttCombinedRaw.isNotEmpty()) {
+            withTimeoutOrNull(5_000L) { remoteFeedSource.refreshTikTokThumbnailsIfNeeded(ttCombinedRaw) }
+                ?: ttCombinedRaw
+        } else {
+            ttCombinedRaw
         }
 
-        val facebookDeferred = async {
-            withTimeoutOrNull(14_000L) {
-                facebookSource.fetchLiveVideos(region, maxTotal = 22)
-            }.orEmpty()
-        }
+        // Instagram: prefer live LOS40/IG OpenGraph + guarantee real Reels from GitHub CDN
+        val igLive = instagramLiveDeferred.await()
+        val igCdn = cdnPool.filter { it.platform == Platform.INSTAGRAM }
+        val igItems = (igLive + igCdn).distinctBy { it.id }.take(22)
 
-        val ytItems = ytDeferred.await()
-        val ttItems = tikTokDeferred.await()
-        val igItems = instagramDeferred.await()
-        val fbItems = facebookDeferred.await()
+        // Facebook: prefer live public pages (direct fbcdn.net MP4!) + guarantee real FB Watch from GitHub CDN
+        val fbLive = facebookLiveDeferred.await()
+        val fbCdn = cdnPool.filter { it.platform == Platform.FACEBOOK }
+        val fbItems = (fbLive + fbCdn).distinctBy { it.id }.take(24)
 
         val interleaved = interleaveLists(listOf(ttItems, igItems, fbItems, ytItems))
 
         val merged = LinkedHashMap<String, ViralVideo>()
-        val seenTitles = HashSet<String>()
+        val seenKeys = HashSet<String>()
         for (video in interleaved) {
-            val titleKey = "${video.platform.name}_${video.title.lowercase().take(42)}"
-            if (seenTitles.add(titleKey)) {
+            val dedupKey = "${video.platform.name}_${video.id}"
+            if (seenKeys.add(dedupKey)) {
                 merged.putIfAbsent(video.id, video)
             }
-        }
-
-        if (merged.values.none { it.platform == Platform.YOUTUBE }) {
-            CuratedHispanicSeed.initialCatalog.forEach { merged.putIfAbsent(it.id, it) }
         }
 
         val finalFeed = merged.values.toList().ifEmpty { CuratedHispanicSeed.initialCatalog }
@@ -106,13 +143,11 @@ class ViralRepository(
         val trimmed = query.trim()
         if (trimmed.length < 2) return@coroutineScope emptyList()
 
-        // Direct URL paste support for all 4 networks
         if (urlParser.looksLikeVideoUrl(trimmed)) {
             val parsed = urlParser.parseUrlToVideo(trimmed)
             return@coroutineScope listOfNotNull(parsed)
         }
 
-        // Only query authentic network search endpoints (never disguise YouTube as IG/FB/TikTok!)
         val jobs = buildList {
             if (platformFilter == null || platformFilter == Platform.YOUTUBE) {
                 add(async {

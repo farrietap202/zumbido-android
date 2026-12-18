@@ -53,9 +53,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zumbido.app.data.UpdateCheckStatus
 import com.zumbido.app.model.ThemeMode
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.ui.ZumbidoViewModel
+import com.zumbido.app.ui.components.AppUpdateDialog
 import com.zumbido.app.ui.components.ExitConfirmDialog
 import com.zumbido.app.ui.components.ImportUrlDialog
 import com.zumbido.app.ui.components.SleepTimerReachedDialog
@@ -175,6 +177,8 @@ private fun ZumbidoAppRoot(
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsStateWithLifecycle()
     val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
     val sleepTimerExpired by viewModel.sleepTimerExpired.collectAsStateWithLifecycle()
+    val updateStatus by viewModel.updateStatus.collectAsStateWithLifecycle()
+    val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
 
     val favoriteIds = remember(favorites) { favorites.map { it.id }.toSet() }
     val adaptive = rememberAdaptiveUiInfo(tvOverscanSafe = preferences.tvOverscanSafe)
@@ -251,6 +255,19 @@ private fun ZumbidoAppRoot(
         }
     }
 
+    fun installApkFile(apkFile: java.io.File) {
+        runCatching {
+            if (viewModel.appUpdater.needsInstallPermission()) {
+                viewModel.showToast("Activa 'Permitir desde esta fuente' para Zumbido y vuelve a tocar Instalar")
+                context.startActivity(viewModel.appUpdater.buildInstallPermissionIntent())
+            } else {
+                context.startActivity(viewModel.appUpdater.buildInstallApkIntent(apkFile))
+            }
+        }.onFailure {
+            viewModel.showToast("No se pudo abrir el instalador: ${it.localizedMessage ?: "error"}")
+        }
+    }
+
     // Back button behavior:
     // - If modal/player open -> handled by their own BackHandlers
     // - If on non-Home tab -> go back to Home
@@ -315,7 +332,9 @@ private fun ZumbidoAppRoot(
                             searchHistory = searchHistory,
                             preferences = preferences,
                             cacheSizeBytes = cacheSizeBytes,
+                            updateStatus = updateStatus,
                             adaptive = adaptive,
+                            onCheckAppUpdate = { viewModel.checkForAppUpdate(showDialogIfChecked = true) },
                             onLaunchVoiceSearch = ::launchVoiceSearch,
                             onOpenImportDialog = { showImportDialog = true },
                             onShareVideo = ::shareVideo,
@@ -376,7 +395,9 @@ private fun ZumbidoAppRoot(
                             searchHistory = searchHistory,
                             preferences = preferences,
                             cacheSizeBytes = cacheSizeBytes,
+                            updateStatus = updateStatus,
                             adaptive = adaptive,
+                            onCheckAppUpdate = { viewModel.checkForAppUpdate(showDialogIfChecked = true) },
                             onLaunchVoiceSearch = ::launchVoiceSearch,
                             onOpenImportDialog = { showImportDialog = true },
                             onShareVideo = ::shareVideo,
@@ -441,6 +462,20 @@ private fun ZumbidoAppRoot(
                     }
                 )
             }
+
+            if (showUpdateDialog) {
+                AppUpdateDialog(
+                    status = updateStatus,
+                    onDismiss = { viewModel.dismissUpdateDialog() },
+                    onCheckAgain = { viewModel.checkForAppUpdate(showDialogIfChecked = true) },
+                    onStartDownload = { rel ->
+                        viewModel.downloadUpdate(rel) { apkFile ->
+                            installApkFile(apkFile)
+                        }
+                    },
+                    onInstallApk = { apkFile -> installApkFile(apkFile) }
+                )
+            }
         }
     }
 }
@@ -460,7 +495,9 @@ private fun TabContentHost(
     searchHistory: List<String>,
     preferences: com.zumbido.app.model.UserPreferences,
     cacheSizeBytes: Long,
+    updateStatus: UpdateCheckStatus,
     adaptive: com.zumbido.app.ui.theme.AdaptiveUiInfo,
+    onCheckAppUpdate: () -> Unit,
     onLaunchVoiceSearch: () -> Unit,
     onOpenImportDialog: () -> Unit,
     onShareVideo: (ViralVideo) -> Unit,
@@ -473,6 +510,7 @@ private fun TabContentHost(
             filteredVideos = filteredHome,
             topTrending = topTrending,
             favoriteIds = favoriteIds,
+            updateStatus = updateStatus,
             preferences = preferences,
             adaptive = adaptive,
             onSelectPlatform = viewModel::selectPlatform,
@@ -482,6 +520,7 @@ private fun TabContentHost(
             onReshuffle = viewModel::reshuffleNow,
             onSurpriseMe = viewModel::openSurpriseVideo,
             onRefresh = { viewModel.refreshFeed() },
+            onCheckAppUpdate = onCheckAppUpdate,
             onQuickToggleTheme = {
                 viewModel.updatePreferences { prefs ->
                     val next = if (prefs.themeMode == ThemeMode.LIGHT) ThemeMode.DARK else ThemeMode.LIGHT
@@ -535,8 +574,10 @@ private fun TabContentHost(
         MainTab.SETTINGS -> SettingsScreen(
             preferences = preferences,
             cacheSizeBytes = cacheSizeBytes,
+            updateStatus = updateStatus,
             adaptive = adaptive,
             onUpdatePreferences = viewModel::updatePreferences,
+            onCheckAppUpdate = onCheckAppUpdate,
             onClearCaches = viewModel::clearAllCaches,
             onClearHistory = {
                 viewModel.clearWatchHistory()
