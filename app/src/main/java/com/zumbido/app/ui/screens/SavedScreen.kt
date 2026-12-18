@@ -2,6 +2,7 @@ package com.zumbido.app.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -70,6 +72,7 @@ fun SavedScreen(
     onDownloadVideo: (ViralVideo) -> Unit,
     onDeleteDownload: (DownloadedVideo, Boolean) -> Unit,
     onHashtagClick: (String) -> Unit,
+    onHashtagLongClick: (String) -> Unit,
     onShareVideo: (ViralVideo) -> Unit,
     onClearHistory: () -> Unit
 ) {
@@ -141,32 +144,79 @@ fun SavedScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = adaptive.horizontalPadding),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            val totalOfflineMb = remember(downloads) {
+                String.format(Locale.US, "%.1f MB", downloads.sumOf { it.fileSizeBytes } / (1024.0 * 1024.0))
+            }
+
+            // Compact Library Stats Summary Strip
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = adaptive.horizontalPadding)
             ) {
-                item {
-                    ZumbidoFilterChip(
-                        label = "❤️ Guardados (${favorites.size})",
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 }
-                    )
-                }
-                item {
-                    ZumbidoFilterChip(
-                        label = "⬇️ Descargas (${downloads.size})",
-                        selected = selectedTab == 1,
-                        accentOverride = ext.accentSecondary,
-                        onClick = { selectedTab = 1 }
-                    )
-                }
-                item {
-                    ZumbidoFilterChip(
-                        label = "🕒 Historial (${history.size})",
-                        selected = selectedTab == 2,
-                        accentOverride = ext.accentTertiary,
-                        onClick = { selectedTab = 2 }
-                    )
+                LibraryStatTile(
+                    label = "Guardados",
+                    value = "${favorites.size}",
+                    accent = ext.accentPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                LibraryStatTile(
+                    label = "Offline",
+                    value = totalOfflineMb,
+                    accent = ext.accentSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                LibraryStatTile(
+                    label = "Vistos",
+                    value = "${history.size}",
+                    accent = ext.accentTertiary,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Recessed Unified Tab Pill Bar
+            Surface(
+                shape = RoundedCornerShape(15.dp),
+                color = ext.cardElevated,
+                border = BorderStroke(1.dp, ext.cardBorder),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = adaptive.horizontalPadding)
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(4.dp)
+                ) {
+                    listOf(
+                        Triple(0, "Guardados", ext.accentPrimary),
+                        Triple(1, "Descargas", ext.accentSecondary),
+                        Triple(2, "Historial", ext.accentTertiary)
+                    ).forEach { (idx, label, accent) ->
+                        val active = selectedTab == idx
+                        val shape = RoundedCornerShape(11.dp)
+                        val isLightAccent = accent == ext.accentSecondary && ext.isDark
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(shape)
+                                .background(if (active) accent else Color.Transparent)
+                                .clickable { selectedTab = idx }
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) (if (isLightAccent) Color(0xFF042227) else Color.White) else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 
@@ -264,7 +314,7 @@ fun SavedScreen(
                 contentPadding = PaddingValues(
                     start = adaptive.horizontalPadding,
                     end = adaptive.horizontalPadding,
-                    bottom = 28.dp
+                    bottom = if (adaptive.useNavigationRail) 28.dp else 108.dp
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -287,6 +337,7 @@ fun SavedScreen(
                             { pendingDelete = dlItem }
                         } else null,
                         onHashtagClick = onHashtagClick,
+                        onHashtagLongClick = onHashtagLongClick,
                         onShare = { onShareVideo(video) }
                     )
                 }
@@ -356,6 +407,40 @@ fun SavedScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LibraryStatTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalZumbidoColors.current
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = ext.cardElevated,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        modifier = modifier
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = value,
+                color = accent,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
+                maxLines = 1
+            )
+            Text(
+                text = label,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1
+            )
         }
     }
 }

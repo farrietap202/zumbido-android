@@ -68,4 +68,15 @@ object ContentFilter {
             category = video.category
         )
     }
+
+    fun hasHiddenHashtag(video: ViralVideo, hiddenSlugs: Set<String>): Boolean {
+        if (hiddenSlugs.isEmpty()) return false
+        val videoTags = (
+            Formatters.extractHashtags("${video.title} ${video.description}", maxCount = 16) +
+                video.tags
+            ).map { Formatters.normalizeTagSlug(it) }.filter { it.isNotBlank() }
+        if (videoTags.any { it in hiddenSlugs }) return true
+        val normTitle = " " + Formatters.normalizeForSearch(video.title) + " "
+        return hiddenSlugs.any { slug -> slug.length >= 3 && normTitle.contains(" $slug ") }
+    }
 }

@@ -21,7 +21,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Devices
@@ -30,17 +33,27 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tag
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +61,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.zumbido.app.BuildConfig
 import com.zumbido.app.data.UpdateCheckStatus
@@ -61,6 +75,7 @@ import com.zumbido.app.model.Platform
 import com.zumbido.app.model.SortMode
 import com.zumbido.app.model.ThemeMode
 import com.zumbido.app.model.UserPreferences
+import com.zumbido.app.ui.components.HashtagChip
 import com.zumbido.app.ui.components.PlatformAvatar
 import com.zumbido.app.ui.components.PlatformBadge
 import com.zumbido.app.ui.components.ViralScorePill
@@ -79,6 +94,9 @@ fun SettingsScreen(
     updateStatus: UpdateCheckStatus,
     adaptive: AdaptiveUiInfo,
     onUpdatePreferences: ((UserPreferences) -> UserPreferences) -> Unit,
+    onHideHashtag: (String) -> Unit,
+    onUnhideHashtag: (String) -> Unit,
+    onClearHiddenHashtags: () -> Unit,
     onCheckAppUpdate: () -> Unit,
     onClearCaches: () -> Unit,
     onClearHistory: () -> Unit,
@@ -87,13 +105,14 @@ fun SettingsScreen(
 ) {
     val ext = LocalZumbidoColors.current
     val cacheMb = String.format(Locale.US, "%.1f MB", cacheSizeBytes / (1024.0 * 1024.0))
+    var newHiddenTag by remember { mutableStateOf("") }
 
     LazyColumn(
         contentPadding = PaddingValues(
             start = adaptive.horizontalPadding,
             end = adaptive.horizontalPadding,
             top = 12.dp + adaptive.verticalSafePadding,
-            bottom = 32.dp
+            bottom = if (adaptive.useNavigationRail) 32.dp else 108.dp
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
@@ -311,6 +330,72 @@ fun SettingsScreen(
                             selected = preferences.defaultSortMode == sort,
                             onClick = { onUpdatePreferences { it.copy(defaultSortMode = sort) } }
                         )
+                    }
+                }
+            }
+        }
+
+        // 2b. Hashtags Ocultos
+        item {
+            SettingsCard(title = "Hashtags ocultos", icon = Icons.Rounded.VisibilityOff) {
+                Text(
+                    text = "Los videos con estos #hashtags no aparecerán en Inicio, Top Virales, Buscador ni Zapping. También puedes mantener pulsado cualquier #hashtag en la app para ocultarlo.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = newHiddenTag,
+                    onValueChange = { newHiddenTag = it },
+                    placeholder = { Text("Escribe un #hashtag para ocultar...") },
+                    leadingIcon = { Icon(Icons.Rounded.Tag, null, tint = ext.accentSecondary) },
+                    trailingIcon = {
+                        if (newHiddenTag.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    onHideHashtag(newHiddenTag)
+                                    newHiddenTag = ""
+                                }
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Ocultar hashtag", tint = ext.accentPrimary)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ext.accentSecondary,
+                        unfocusedBorderColor = ext.cardBorder
+                    ),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (newHiddenTag.isNotBlank()) {
+                                onHideHashtag(newHiddenTag)
+                                newHiddenTag = ""
+                            }
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (preferences.hiddenHashtags.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        preferences.hiddenHashtags.forEach { tag ->
+                            HashtagChip(
+                                tag = tag,
+                                highlighted = false,
+                                showRemoveIcon = true,
+                                onClick = { onUnhideHashtag(tag) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    TextButton(onClick = onClearHiddenHashtags) {
+                        Text("Restaurar todos (${preferences.hiddenHashtags.size})", color = ext.accentSecondary, fontWeight = FontWeight.Bold)
                     }
                 }
             }

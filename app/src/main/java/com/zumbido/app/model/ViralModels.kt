@@ -241,5 +241,6 @@ data class UserPreferences(
     val compactMetrics: Boolean = false,
     val tvOverscanSafe: Boolean = true,
     val dataSaver: Boolean = false,
-    val sleepTimerMinutes: Int = 0
+    val sleepTimerMinutes: Int = 0,
+    val hiddenHashtags: List<String> = emptyList()
 )

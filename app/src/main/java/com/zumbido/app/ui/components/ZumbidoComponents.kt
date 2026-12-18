@@ -7,10 +7,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
@@ -69,6 +72,18 @@ fun platformIcon(platform: Platform): ImageVector = when (platform) {
 }
 
 @Composable
+fun cardSheenBorderBrush(): Brush {
+    val ext = LocalZumbidoColors.current
+    return Brush.linearGradient(
+        colors = listOf(
+            ext.cardSheenTop,
+            ext.cardBorder,
+            ext.cardBorder.copy(alpha = 0.7f)
+        )
+    )
+}
+
+@Composable
 fun ZumbidoLogoBadge(
     size: Dp = 36.dp,
     showWordmark: Boolean = true,
@@ -81,8 +96,14 @@ fun ZumbidoLogoBadge(
                 .size(size)
                 .clip(RoundedCornerShape(size * 0.28f))
                 .border(
-                    width = 1.dp,
-                    brush = Brush.linearGradient(listOf(ext.accentPrimary.copy(alpha = 0.7f), ext.accentSecondary.copy(alpha = 0.5f))),
+                    width = 1.2.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            ext.accentPrimary.copy(alpha = 0.85f),
+                            ext.accentTertiary.copy(alpha = 0.6f),
+                            ext.accentSecondary.copy(alpha = 0.7f)
+                        )
+                    ),
                     shape = RoundedCornerShape(size * 0.28f)
                 )
         ) {
@@ -100,7 +121,7 @@ fun ZumbidoLogoBadge(
                     text = "ZUMBIDO",
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontWeight = FontWeight.Black,
-                        letterSpacing = 1.3.sp,
+                        letterSpacing = 1.5.sp,
                         brush = Brush.horizontalGradient(
                             listOf(ext.accentPrimary, ext.accentTertiary, ext.accentSecondary)
                         )
@@ -113,7 +134,7 @@ fun ZumbidoLogoBadge(
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 9.5.sp,
-                            letterSpacing = 0.4.sp
+                            letterSpacing = 0.5.sp
                         ),
                         maxLines = 1
                     )
@@ -139,9 +160,14 @@ fun SectionHeader(
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(tint.copy(alpha = 0.16f))
+                .size(30.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(tint.copy(alpha = 0.24f), tint.copy(alpha = 0.08f))
+                    )
+                )
+                .border(0.8.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
         ) {
             Icon(
                 imageVector = icon,
@@ -150,10 +176,13 @@ fun SectionHeader(
                 modifier = Modifier.size(16.dp)
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(9.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.2).sp
+            ),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -162,14 +191,14 @@ fun SectionHeader(
         if (!trailingText.isNullOrBlank()) {
             Surface(
                 shape = RoundedCornerShape(99.dp),
-                color = ext.subtleSurface,
-                border = BorderStroke(1.dp, ext.cardBorder)
+                color = tint.copy(alpha = 0.12f),
+                border = BorderStroke(0.8.dp, tint.copy(alpha = 0.30f))
             ) {
                 Text(
                     text = trailingText,
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    color = tint,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                 )
             }
         }
@@ -191,7 +220,8 @@ fun PlatformAvatar(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(p1, p2.copy(alpha = 0.85f))))
+            .background(Brush.linearGradient(listOf(p1, p2.copy(alpha = 0.88f))))
+            .border(0.8.dp, Color.White.copy(alpha = 0.28f), CircleShape)
     ) {
         Text(
             text = initial,
@@ -222,14 +252,14 @@ fun PlatformBadge(
                 brush = Brush.horizontalGradient(listOf(primary, secondary.copy(alpha = 0.9f))),
                 shape = shape
             )
-            .border(0.6.dp, Color.White.copy(alpha = 0.25f), shape)
+            .border(0.7.dp, Color.White.copy(alpha = 0.28f), shape)
     } else {
         Modifier
             .background(
-                color = primary.copy(alpha = 0.22f),
+                color = primary.copy(alpha = 0.24f),
                 shape = shape
             )
-            .border(0.8.dp, primary.copy(alpha = 0.5f), shape)
+            .border(0.9.dp, primary.copy(alpha = 0.58f), shape)
     }
     val contentColor = if (badgeStyle == BadgeStyle.SOLID) Color.White else primary
 
@@ -239,7 +269,7 @@ fun PlatformBadge(
             .clip(shape)
             .then(bgModifier)
             .padding(
-                horizontal = if (compact) 7.dp else 9.dp,
+                horizontal = if (compact) 7.dp else 10.dp,
                 vertical = if (compact) 3.dp else 4.dp
             )
     ) {
@@ -273,8 +303,8 @@ fun ViralScorePill(score: Int, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(RoundedCornerShape(99.dp))
-            .background(Color.Black.copy(alpha = 0.72f))
-            .border(0.8.dp, heatColor.copy(alpha = 0.55f), RoundedCornerShape(99.dp))
+            .background(Color.Black.copy(alpha = 0.74f))
+            .border(0.9.dp, heatColor.copy(alpha = 0.62f), RoundedCornerShape(99.dp))
             .padding(horizontal = 7.dp, vertical = 3.dp)
     ) {
         Icon(
@@ -292,6 +322,7 @@ fun ViralScorePill(score: Int, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HashtagChip(
     tag: String,
@@ -299,27 +330,38 @@ fun HashtagChip(
     platforms: Set<Platform> = emptySet(),
     compact: Boolean = false,
     highlighted: Boolean = false,
+    onDarkOverlay: Boolean = false,
+    showRemoveIcon: Boolean = false,
     animationsEnabled: Boolean = true,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalZumbidoColors.current
     val cleanTag = tag.trim().removePrefix("#")
     val shape = RoundedCornerShape(99.dp)
     val bgColor = when {
-        highlighted -> ext.accentPrimary.copy(alpha = 0.22f)
+        highlighted -> ext.accentSecondary.copy(alpha = 0.24f)
+        onDarkOverlay -> Color.Black.copy(alpha = 0.56f)
         compact -> ext.accentSecondary.copy(alpha = 0.11f)
-        else -> ext.subtleSurface
+        else -> ext.cardElevated
     }
     val borderColor = when {
-        highlighted -> ext.accentPrimary.copy(alpha = 0.8f)
+        highlighted -> ext.accentSecondary.copy(alpha = 0.85f)
+        onDarkOverlay -> Color.White.copy(alpha = 0.28f)
         compact -> ext.accentSecondary.copy(alpha = 0.30f)
         else -> ext.cardBorder
     }
     val textColor = when {
-        highlighted -> ext.accentPrimary
+        highlighted -> ext.accentSecondary
+        onDarkOverlay -> Color.White
         compact -> ext.accentSecondary
         else -> MaterialTheme.colorScheme.onSurface
+    }
+    val iconTint = when {
+        highlighted -> ext.accentSecondary
+        onDarkOverlay -> ext.accentSecondary
+        else -> ext.accentSecondary
     }
 
     Surface(
@@ -329,19 +371,22 @@ fun HashtagChip(
         modifier = modifier
             .clip(shape)
             .tvFocusRing(shape = shape, scaleOnFocus = 1.05f, focusColor = ext.accentSecondary, animationsEnabled = animationsEnabled)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(
                 horizontal = if (compact) 7.dp else 10.dp,
-                vertical = if (compact) 3.dp else 6.dp
+                vertical = if (compact) 3.5.dp else 6.dp
             )
         ) {
             Icon(
                 imageVector = Icons.Rounded.Tag,
                 contentDescription = null,
-                tint = if (highlighted) ext.accentPrimary else ext.accentSecondary,
+                tint = iconTint,
                 modifier = Modifier.size(if (compact) 11.dp else 13.dp)
             )
             Spacer(Modifier.width(if (compact) 1.dp else 2.dp))
@@ -349,7 +394,7 @@ fun HashtagChip(
                 text = cleanTag,
                 color = textColor,
                 style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium).copy(
-                    fontWeight = if (highlighted) FontWeight.Bold else FontWeight.SemiBold,
+                    fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.SemiBold,
                     fontSize = if (compact) 10.sp else 12.sp
                 ),
                 maxLines = 1,
@@ -359,7 +404,7 @@ fun HashtagChip(
                 Spacer(Modifier.width(5.dp))
                 Text(
                     text = "$count",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (onDarkOverlay) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
                 )
             }
@@ -376,6 +421,15 @@ fun HashtagChip(
                     }
                 }
             }
+            if (showRemoveIcon) {
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Quitar",
+                    tint = textColor.copy(alpha = 0.85f),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
         }
     }
 }
@@ -387,32 +441,34 @@ fun MetricsRow(
     comments: Long,
     compact: Boolean = false,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    useColorIcons: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalZumbidoColors.current
+    val onDark = tint == Color.White.copy(alpha = 0.85f) || tint == Color.White
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         MetricItem(
             icon = Icons.Rounded.Visibility,
             value = Formatters.formatCompactCount(views),
-            iconTint = if (tint == Color.White.copy(alpha = 0.85f)) ext.accentSecondary else tint,
+            iconTint = if (useColorIcons) ext.accentSecondary else tint,
             textTint = tint,
             compact = compact
         )
         MetricItem(
             icon = Icons.Rounded.FavoriteBorder,
             value = Formatters.formatCompactCount(likes),
-            iconTint = if (tint == Color.White.copy(alpha = 0.85f)) ext.accentPrimary else tint,
+            iconTint = if (useColorIcons) ext.accentPrimary else tint,
             textTint = tint,
             compact = compact
         )
         MetricItem(
             icon = Icons.Rounded.ChatBubbleOutline,
             value = Formatters.formatCompactCount(comments),
-            iconTint = tint,
+            iconTint = if (useColorIcons && !onDark) ext.accentTertiary else tint,
             textTint = tint,
             compact = compact
         )
@@ -432,14 +488,14 @@ private fun MetricItem(
             imageVector = icon,
             contentDescription = null,
             tint = iconTint,
-            modifier = Modifier.size(if (compact) 12.dp else 14.dp)
+            modifier = Modifier.size(if (compact) 12.5.dp else 14.5.dp)
         )
-        Spacer(Modifier.width(3.dp))
+        Spacer(Modifier.width(3.5.dp))
         Text(
             text = value,
             color = textTint,
             style = (if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelMedium).copy(
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             ),
             maxLines = 1,
             overflow = TextOverflow.Clip
@@ -454,18 +510,29 @@ fun ZumbidoFilterChip(
     onClick: () -> Unit,
     leadingIcon: ImageVector? = null,
     accentOverride: Color? = null,
+    onDarkOverlay: Boolean = false,
     animationsEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val ext = LocalZumbidoColors.current
     val activeColor = accentOverride ?: ext.accentPrimary
+    val isLightAccent = activeColor == ext.accentSecondary && ext.isDark
+    val activeContentColor = if (isLightAccent) Color(0xFF042227) else Color.White
     val shape = RoundedCornerShape(99.dp)
     Surface(
         shape = shape,
-        color = if (selected) activeColor else ext.subtleSurface,
+        color = when {
+            selected -> activeColor
+            onDarkOverlay -> Color.Black.copy(alpha = 0.56f)
+            else -> ext.cardElevated
+        },
         border = BorderStroke(
             width = 1.dp,
-            color = if (selected) activeColor.copy(alpha = 0.9f) else ext.cardBorder
+            color = when {
+                selected -> activeColor.copy(alpha = 0.95f)
+                onDarkOverlay -> Color.White.copy(alpha = 0.24f)
+                else -> ext.cardBorder
+            }
         ),
         modifier = modifier
             .clip(shape)
@@ -480,16 +547,16 @@ fun ZumbidoFilterChip(
                 Icon(
                     imageVector = leadingIcon,
                     contentDescription = null,
-                    tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (selected) activeContentColor else if (onDarkOverlay) Color.White.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(5.dp))
             }
             Text(
                 text = label,
-                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                color = if (selected) activeContentColor else if (onDarkOverlay) Color.White else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
                 ),
                 maxLines = 1
             )
@@ -506,17 +573,19 @@ fun ActionCircleButton(
     containerColor: Color = LocalZumbidoColors.current.subtleSurface,
     size: Dp = 40.dp,
     borderColor: Color? = null,
+    showBadgeDot: Boolean = false,
+    badgeDotColor: Color = LocalZumbidoColors.current.accentSecondary,
     animationsEnabled: Boolean = true
 ) {
     val ext = LocalZumbidoColors.current
-    val effectiveBorder = borderColor ?: if (containerColor == ext.subtleSurface) ext.cardBorder else Color.White.copy(alpha = 0.14f)
+    val effectiveBorder = borderColor ?: if (containerColor == ext.subtleSurface) ext.cardBorder else Color.White.copy(alpha = 0.18f)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
             .background(containerColor)
-            .border(0.8.dp, effectiveBorder, CircleShape)
+            .border(0.9.dp, effectiveBorder, CircleShape)
             .tvFocusRing(shape = CircleShape, scaleOnFocus = 1.08f, animationsEnabled = animationsEnabled)
             .clickable(onClick = onClick)
     ) {
@@ -526,14 +595,25 @@ fun ActionCircleButton(
             tint = tint,
             modifier = Modifier.size(size * 0.50f)
         )
+        if (showBadgeDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 6.dp)
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(badgeDotColor)
+                    .border(1.dp, Color.Black.copy(alpha = 0.6f), CircleShape)
+            )
+        }
     }
 }
 
 @Composable
 fun rememberShimmerBrush(): Brush {
     val ext = LocalZumbidoColors.current
-    val base = if (ext.isDark) Color(0xFF1A2034) else Color(0xFFE3E8F3)
-    val highlight = if (ext.isDark) Color(0xFF2B3452) else Color(0xFFF3F6FC)
+    val base = if (ext.isDark) Color(0xFF13182B) else Color(0xFFE3E8F3)
+    val highlight = if (ext.isDark) Color(0xFF263050) else Color(0xFFF3F6FC)
     val transition = rememberInfiniteTransition(label = "zumbidoShimmer")
     val translate by transition.animateFloat(
         initialValue = 0f,

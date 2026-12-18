@@ -31,8 +31,10 @@ data class ZumbidoExtendedColors(
     val cardElevated: Color,
     val cardBorder: Color,
     val cardBorderHighlight: Color,
+    val cardSheenTop: Color,
     val subtleSurface: Color,
     val glassSurface: Color,
+    val floatingDockSurface: Color,
     val ambientGlowStart: Color,
     val ambientGlowEnd: Color,
     val dangerRed: Color,
@@ -46,13 +48,15 @@ val LocalZumbidoColors = staticCompositionLocalOf {
         accentPrimary = Color(0xFFFF2E63),
         accentSecondary = Color(0xFF00F5D4),
         accentTertiary = Color(0xFFFF9F1C),
-        cardElevated = Color(0xFF141826),
-        cardBorder = Color(0xFF252D46),
-        cardBorderHighlight = Color(0xFF394466),
-        subtleSurface = Color(0xFF1B2134),
-        glassSurface = Color(0xCC121624),
-        ambientGlowStart = Color(0x28FF2E63),
-        ambientGlowEnd = Color(0x1800F5D4),
+        cardElevated = Color(0xFF101423),
+        cardBorder = Color(0xFF222B44),
+        cardBorderHighlight = Color(0xFF3A486E),
+        cardSheenTop = Color(0x22FFFFFF),
+        subtleSurface = Color(0xFF171D31),
+        glassSurface = Color(0xD90D111E),
+        floatingDockSurface = Color(0xEB0E1220),
+        ambientGlowStart = Color(0x30FF2E63),
+        ambientGlowEnd = Color(0x1C00F5D4),
         dangerRed = Color(0xFFFF4757),
         successGreen = Color(0xFF00D68F),
         cardCornerDp = 18.dp
@@ -89,13 +93,13 @@ fun ZumbidoTheme(
             onSecondaryContainer = secondary,
             tertiary = tertiary,
             onTertiary = Color(0xFF1B1000),
-            background = if (isAmoled) Color(0xFF000000) else Color(0xFF0B0D16),
-            onBackground = Color(0xFFF3F5FA),
-            surface = if (isAmoled) Color(0xFF05060A) else Color(0xFF111420),
-            onSurface = Color(0xFFF3F5FA),
-            surfaceVariant = if (isAmoled) Color(0xFF0E1018) else Color(0xFF191E2E),
-            onSurfaceVariant = Color(0xFF9EA6BE),
-            outline = if (isAmoled) Color(0xFF222633) else Color(0xFF2A3147),
+            background = if (isAmoled) Color(0xFF000000) else Color(0xFF070912),
+            onBackground = Color(0xFFF5F7FC),
+            surface = if (isAmoled) Color(0xFF05060A) else Color(0xFF0D101B),
+            onSurface = Color(0xFFF5F7FC),
+            surfaceVariant = if (isAmoled) Color(0xFF0E1018) else Color(0xFF161C2E),
+            onSurfaceVariant = Color(0xFFA0AAC4),
+            outline = if (isAmoled) Color(0xFF202533) else Color(0xFF28324D),
             error = Color(0xFFFF4D6D),
             onError = Color.White
         )
@@ -129,32 +133,41 @@ fun ZumbidoTheme(
         accentSecondary = secondary,
         accentTertiary = tertiary,
         cardElevated = when {
-            isAmoled -> Color(0xFF090B12)
-            useDark -> Color(0xFF131726)
+            isAmoled -> Color(0xFF080A11)
+            useDark -> Color(0xFF101423)
             else -> Color(0xFFFFFFFF)
         },
         cardBorder = when {
-            isAmoled -> Color(0xFF1E2231)
-            useDark -> Color(0xFF242C45)
-            else -> Color(0xFFDEE4F0)
+            isAmoled -> Color(0xFF1D2231)
+            useDark -> Color(0xFF222B44)
+            else -> Color(0xFFE0E6F2)
         },
         cardBorderHighlight = when {
-            isAmoled -> Color(0xFF2D3348)
-            useDark -> Color(0xFF384468)
-            else -> Color(0xFFC5CFE4)
+            isAmoled -> Color(0xFF303850)
+            useDark -> Color(0xFF39476D)
+            else -> Color(0xFFC3CEE5)
+        },
+        cardSheenTop = when {
+            useDark -> Color(0x24FFFFFF)
+            else -> Color(0xFFFFFFFF)
         },
         subtleSurface = when {
-            isAmoled -> Color(0xFF11141F)
-            useDark -> Color(0xFF1B2135)
+            isAmoled -> Color(0xFF111420)
+            useDark -> Color(0xFF171D31)
             else -> Color(0xFFEEF2F9)
         },
         glassSurface = when {
-            isAmoled -> Color(0xE006070B)
-            useDark -> Color(0xDB101421)
-            else -> Color(0xEBFFFFFF)
+            isAmoled -> Color(0xE805060B)
+            useDark -> Color(0xDF0D111E)
+            else -> Color(0xF0FFFFFF)
         },
-        ambientGlowStart = primary.copy(alpha = if (useDark) 0.19f else 0.10f),
-        ambientGlowEnd = secondary.copy(alpha = if (useDark) 0.12f else 0.08f),
+        floatingDockSurface = when {
+            isAmoled -> Color(0xF2080A12)
+            useDark -> Color(0xF00E1221)
+            else -> Color(0xF5FFFFFF)
+        },
+        ambientGlowStart = primary.copy(alpha = if (useDark) 0.24f else 0.12f),
+        ambientGlowEnd = secondary.copy(alpha = if (useDark) 0.15f else 0.09f),
         dangerRed = Color(0xFFFF3B5C),
         successGreen = Color(0xFF00D68F),
         cardCornerDp = preferences.cardCornerStyle.radiusDp.dp

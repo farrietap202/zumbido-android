@@ -104,6 +104,7 @@ fun SearchScreen(
     onSubmitQuery: (String, SearchMode?) -> Unit,
     onSelectSearchMode: (SearchMode) -> Unit,
     onHashtagClick: (String) -> Unit,
+    onHashtagLongClick: (String) -> Unit,
     onVoiceSearch: () -> Unit,
     onSelectPlatform: (Platform?) -> Unit,
     onSelectCategory: (VideoCategory) -> Unit,
@@ -186,58 +187,66 @@ fun SearchScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // Segmented Search Mode Selector (Todo / # Hashtags / Creadores)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // Recessed Unified Segmented Search Mode Track (Todo / # Hashtags / Creadores)
+            Surface(
+                shape = RoundedCornerShape(15.dp),
+                color = ext.cardElevated,
+                border = BorderStroke(1.dp, ext.cardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                SearchMode.entries.forEach { mode ->
-                    val selected = searchState.searchMode == mode
-                    val accent = when (mode) {
-                        SearchMode.ALL -> ext.accentPrimary
-                        SearchMode.HASHTAG -> ext.accentSecondary
-                        SearchMode.CREATOR -> ext.accentTertiary
-                    }
-                    val icon = when (mode) {
-                        SearchMode.ALL -> Icons.Rounded.Search
-                        SearchMode.HASHTAG -> Icons.Rounded.Tag
-                        SearchMode.CREATOR -> Icons.Rounded.AlternateEmail
-                    }
-                    val shape = RoundedCornerShape(12.dp)
-                    Surface(
-                        shape = shape,
-                        color = if (selected) accent else ext.cardElevated,
-                        border = BorderStroke(1.dp, if (selected) accent else ext.cardBorder),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(38.dp)
-                            .clip(shape)
-                            .tvFocusRing(shape = shape, focusColor = accent, animationsEnabled = preferences.animationsEnabled)
-                            .clickable { onSelectSearchMode(mode) }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 8.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(4.dp)
+                ) {
+                    SearchMode.entries.forEach { mode ->
+                        val selected = searchState.searchMode == mode
+                        val accent = when (mode) {
+                            SearchMode.ALL -> ext.accentPrimary
+                            SearchMode.HASHTAG -> ext.accentSecondary
+                            SearchMode.CREATOR -> ext.accentTertiary
+                        }
+                        val icon = when (mode) {
+                            SearchMode.ALL -> Icons.Rounded.Search
+                            SearchMode.HASHTAG -> Icons.Rounded.Tag
+                            SearchMode.CREATOR -> Icons.Rounded.AlternateEmail
+                        }
+                        val shape = RoundedCornerShape(11.dp)
+                        Surface(
+                            shape = shape,
+                            color = if (selected) accent else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(36.dp)
+                                .clip(shape)
+                                .tvFocusRing(shape = shape, focusColor = accent, animationsEnabled = preferences.animationsEnabled)
+                                .clickable { onSelectSearchMode(mode) }
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = if (selected) (if (mode == SearchMode.HASHTAG) Color(0xFF062126) else Color.White) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = when (mode) {
-                                    SearchMode.ALL -> "Todo"
-                                    SearchMode.HASHTAG -> "Hashtags"
-                                    SearchMode.CREATOR -> "Creadores"
-                                },
-                                color = if (selected) (if (mode == SearchMode.HASHTAG) Color(0xFF062126) else Color.White) else MaterialTheme.colorScheme.onSurface,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) (if (mode == SearchMode.HASHTAG && ext.isDark) Color(0xFF042227) else Color.White) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = when (mode) {
+                                        SearchMode.ALL -> "Todo"
+                                        SearchMode.HASHTAG -> "Hashtags"
+                                        SearchMode.CREATOR -> "Creadores"
+                                    },
+                                    color = if (selected) (if (mode == SearchMode.HASHTAG && ext.isDark) Color(0xFF042227) else Color.White) else MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -310,7 +319,7 @@ fun SearchScreen(
                 start = adaptive.horizontalPadding,
                 end = adaptive.horizontalPadding,
                 top = 6.dp,
-                bottom = 28.dp
+                bottom = if (adaptive.useNavigationRail) 28.dp else 108.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -508,7 +517,8 @@ fun SearchScreen(
                                     count = trend.count,
                                     platforms = trend.platforms,
                                     animationsEnabled = preferences.animationsEnabled,
-                                    onClick = { onHashtagClick(trend.tag) }
+                                    onClick = { onHashtagClick(trend.tag) },
+                                    onLongClick = { onHashtagLongClick(trend.tag) }
                                 )
                             }
                         }
@@ -655,7 +665,8 @@ fun SearchScreen(
                             onToggleFavorite = { onToggleFavorite(video) },
                             onDownload = { onDownloadVideo(video) },
                             onShare = { onShareVideo(video) },
-                            onHashtagClick = onHashtagClick
+                            onHashtagClick = onHashtagClick,
+                            onHashtagLongClick = onHashtagLongClick
                         )
                     }
                 }

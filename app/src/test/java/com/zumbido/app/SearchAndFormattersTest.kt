@@ -167,4 +167,14 @@ class SearchAndFormattersTest {
         assertEquals("reaccion", Formatters.stemSpanishToken("reacciones"))
         assertEquals("gato", Formatters.stemSpanishToken("gatos"))
     }
+
+    @Test
+    fun contentFilter_hidesUserBlockedHashtags() {
+        val v1 = sampleVideo("tt_1", "Mira este video #chisme #viral", "Ana", "@ana", Platform.TIKTOK, listOf("chisme"))
+        val v2 = sampleVideo("tt_2", "Pura comedia latina #humor", "Luis", "@luis", Platform.TIKTOK, listOf("humor"))
+        val hidden = setOf("chisme", "spoilers")
+        assertTrue(ContentFilter.hasHiddenHashtag(v1, hidden))
+        assertFalse(ContentFilter.hasHiddenHashtag(v2, hidden))
+        assertFalse(ContentFilter.hasHiddenHashtag(v1, emptySet()))
+    }
 }

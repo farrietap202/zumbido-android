@@ -23,9 +23,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
@@ -52,6 +54,199 @@ import com.zumbido.app.ui.theme.LocalZumbidoColors
 import com.zumbido.app.ui.theme.tvFocusRing
 import com.zumbido.app.util.Formatters
 
+/**
+ * Editorial streaming-style Hero Spotlight Card showcasing the #1 Viral Video del Momento.
+ */
+@Composable
+fun HeroSpotlightCard(
+    video: ViralVideo,
+    badgeStyle: BadgeStyle,
+    animationsEnabled: Boolean,
+    onPlay: () -> Unit,
+    onSurpriseMe: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalZumbidoColors.current
+    val shape = RoundedCornerShape((ext.cardCornerDp.value + 4f).dp)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(216.dp)
+            .clip(shape)
+            .background(Color(0xFF070A14))
+            .border(
+                width = 1.3.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        ext.accentPrimary.copy(alpha = 0.72f),
+                        ext.accentTertiary.copy(alpha = 0.35f),
+                        ext.accentSecondary.copy(alpha = 0.55f)
+                    )
+                ),
+                shape = shape
+            )
+            .tvFocusRing(shape = shape, scaleOnFocus = 1.02f, animationsEnabled = animationsEnabled)
+            .clickable(onClick = onPlay)
+    ) {
+        if (video.isVertical) {
+            AsyncImage(
+                model = video.thumbnailUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().alpha(0.38f)
+            )
+            AsyncImage(
+                model = video.thumbnailUrl,
+                contentDescription = video.title,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            AsyncImage(
+                model = video.thumbnailUrl,
+                contentDescription = video.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Rich cinematic bottom & left scrim
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.35f),
+                        0.38f to Color.Black.copy(alpha = 0.16f),
+                        0.72f to Color.Black.copy(alpha = 0.78f),
+                        1f to Color(0xFF05070E).copy(alpha = 0.96f)
+                    )
+                )
+        )
+
+        // Top badges row
+        Row(
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .padding(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(
+                        Brush.horizontalGradient(listOf(ext.accentPrimary, ext.accentTertiary))
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = "#1 VIRAL AHORA",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp
+                    )
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlatformBadge(platform = video.platform, badgeStyle = badgeStyle, compact = true)
+                ViralScorePill(score = video.viralScore)
+            }
+        }
+
+        // Bottom content & action CTAs
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 13.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PlatformAvatar(creatorName = video.creatorName, platform = video.platform, size = 20.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "${video.creatorName} · ${video.category.emoji} ${video.category.displayName}",
+                    color = Color.White.copy(alpha = 0.86f),
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = video.title,
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.Black,
+                    lineHeight = 20.sp
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(9.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                MetricsRow(
+                    views = video.views,
+                    likes = video.likes,
+                    comments = video.comments,
+                    compact = true,
+                    tint = Color.White.copy(alpha = 0.85f)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Color.White.copy(alpha = 0.18f))
+                            .border(0.8.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(99.dp))
+                            .clickable(onClick = onSurpriseMe)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Casino, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "Ruleta",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(Brush.horizontalGradient(listOf(ext.accentPrimary, ext.accentTertiary)))
+                            .clickable(onClick = onPlay)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "Ver",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ViralVideoCard(
@@ -67,6 +262,7 @@ fun ViralVideoCard(
     onDownload: () -> Unit,
     onShare: () -> Unit,
     onHashtagClick: ((String) -> Unit)? = null,
+    onHashtagLongClick: ((String) -> Unit)? = null,
     onRemoveDownload: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -85,9 +281,9 @@ fun ViralVideoCard(
     Surface(
         shape = shape,
         color = ext.cardElevated,
-        border = BorderStroke(1.dp, ext.cardBorder),
-        tonalElevation = 3.dp,
-        shadowElevation = if (ext.isDark) 0.dp else 4.dp,
+        border = BorderStroke(1.dp, cardSheenBorderBrush()),
+        tonalElevation = 2.dp,
+        shadowElevation = if (ext.isDark) 0.dp else 6.dp,
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
@@ -95,21 +291,18 @@ fun ViralVideoCard(
             .clickable(onClick = onClick)
     ) {
         Column {
-            // Thumbnail with overlays
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9.5f)
-                    .background(Color(0xFF0A0D18))
+                    .background(Color(0xFF070A14))
             ) {
                 if (video.isVertical) {
                     AsyncImage(
                         model = video.thumbnailUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(0.32f)
+                        modifier = Modifier.fillMaxSize().alpha(0.32f)
                     )
                     AsyncImage(
                         model = video.thumbnailUrl,
@@ -126,21 +319,19 @@ fun ViralVideoCard(
                     )
                 }
 
-                // Refined cinematic vignette scrim
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.42f),
-                                0.35f to Color.Transparent,
-                                0.65f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.72f)
+                                0f to Color.Black.copy(alpha = 0.44f),
+                                0.34f to Color.Transparent,
+                                0.64f to Color.Transparent,
+                                1f to Color.Black.copy(alpha = 0.78f)
                             )
                         )
                 )
 
-                // Top-left Platform Badge
                 PlatformBadge(
                     platform = video.platform,
                     badgeStyle = badgeStyle,
@@ -149,7 +340,6 @@ fun ViralVideoCard(
                         .padding(10.dp)
                 )
 
-                // Top-right Viral Score + optional Offline pill
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -162,7 +352,7 @@ fun ViralVideoCard(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(99.dp))
-                                .background(ext.successGreen.copy(alpha = 0.90f))
+                                .background(ext.successGreen.copy(alpha = 0.92f))
                                 .padding(horizontal = 7.dp, vertical = 3.dp)
                         ) {
                             Icon(
@@ -184,32 +374,37 @@ fun ViralVideoCard(
                     }
                 }
 
-                // Center Play Orb with subtle accent ring
+                // Glowing Frosted Play Orb
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(50.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.56f))
-                        .border(1.3.dp, Color.White.copy(alpha = 0.42f), CircleShape)
+                        .background(Color.Black.copy(alpha = 0.50f))
+                        .border(
+                            width = 1.5.dp,
+                            brush = Brush.linearGradient(
+                                listOf(Color.White.copy(alpha = 0.7f), ext.accentPrimary.copy(alpha = 0.65f))
+                            ),
+                            shape = CircleShape
+                        )
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = "Reproducir",
                         tint = Color.White,
-                        modifier = Modifier.size(29.dp)
+                        modifier = Modifier.size(30.dp)
                     )
                 }
 
-                // Bottom-left category chip
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(10.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.68f))
-                        .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                        .background(Color.Black.copy(alpha = 0.70f))
+                        .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -220,13 +415,12 @@ fun ViralVideoCard(
                     )
                 }
 
-                // Bottom-right duration pill
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(10.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color.Black.copy(alpha = 0.80f))
+                        .background(Color.Black.copy(alpha = 0.82f))
                         .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -237,11 +431,13 @@ fun ViralVideoCard(
                 }
             }
 
-            // Metadata content
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Text(
                     text = video.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 20.sp
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -258,13 +454,14 @@ fun ViralVideoCard(
                                 tag = tag,
                                 compact = true,
                                 animationsEnabled = animationsEnabled,
-                                onClick = { onHashtagClick(tag) }
+                                onClick = { onHashtagClick(tag) },
+                                onLongClick = onHashtagLongClick?.let { cb -> { cb(tag) } }
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(9.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth()
@@ -272,13 +469,13 @@ fun ViralVideoCard(
                     PlatformAvatar(
                         creatorName = video.creatorName,
                         platform = video.platform,
-                        size = 28.dp
+                        size = 30.dp
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(9.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = video.creatorName,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -359,7 +556,7 @@ private fun CardIconAction(
             .size(35.dp)
             .clip(CircleShape)
             .background(bgTint)
-            .border(0.7.dp, LocalZumbidoColors.current.cardBorder.copy(alpha = 0.6f), CircleShape)
+            .border(0.8.dp, LocalZumbidoColors.current.cardBorder.copy(alpha = 0.65f), CircleShape)
             .clickable(onClick = onClick)
     ) {
         Icon(
@@ -388,8 +585,8 @@ fun CompactGridVideoCard(
     Surface(
         shape = shape,
         color = ext.cardElevated,
-        border = BorderStroke(1.dp, ext.cardBorder),
-        shadowElevation = if (ext.isDark) 0.dp else 3.dp,
+        border = BorderStroke(1.dp, cardSheenBorderBrush()),
+        shadowElevation = if (ext.isDark) 0.dp else 4.dp,
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
@@ -401,16 +598,14 @@ fun CompactGridVideoCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(4f / 3f)
-                    .background(Color(0xFF0A0D18))
+                    .background(Color(0xFF070A14))
             ) {
                 if (video.isVertical) {
                     AsyncImage(
                         model = video.thumbnailUrl,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(0.32f)
+                        modifier = Modifier.fillMaxSize().alpha(0.32f)
                     )
                     AsyncImage(
                         model = video.thumbnailUrl,
@@ -433,7 +628,7 @@ fun CompactGridVideoCard(
                             Brush.verticalGradient(
                                 0f to Color.Black.copy(alpha = 0.28f),
                                 0.5f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.72f)
+                                1f to Color.Black.copy(alpha = 0.76f)
                             )
                         )
                 )
@@ -453,7 +648,8 @@ fun CompactGridVideoCard(
                             .padding(7.dp)
                             .size(22.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.68f))
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                     ) {
                         Icon(
                             imageVector = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Bookmark,
@@ -479,7 +675,7 @@ fun CompactGridVideoCard(
                         .align(Alignment.BottomEnd)
                         .padding(7.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.78f))
+                        .background(Color.Black.copy(alpha = 0.80f))
                         .padding(horizontal = 5.dp, vertical = 2.dp)
                 )
             }
@@ -528,20 +724,24 @@ fun TrendingRankCard(
     val shape = RoundedCornerShape(ext.cardCornerDp)
     val rankColor = when (rank) {
         1 -> Color(0xFFFFD166)
-        2 -> Color(0xFFE0E6F0)
+        2 -> Color(0xFFE2E8F4)
         3 -> Color(0xFFFF9F68)
         else -> ext.accentPrimary
     }
 
     Box(
         modifier = modifier
-            .width(244.dp)
-            .height(154.dp)
+            .width(248.dp)
+            .height(158.dp)
             .clip(shape)
-            .background(Color(0xFF0A0D18))
+            .background(Color(0xFF070A14))
             .border(
-                width = if (rank <= 3) 1.4.dp else 1.dp,
-                color = if (rank <= 3) rankColor.copy(alpha = 0.65f) else ext.cardBorder,
+                width = if (rank <= 3) 1.5.dp else 1.dp,
+                brush = if (rank <= 3) {
+                    Brush.linearGradient(listOf(rankColor.copy(alpha = 0.85f), rankColor.copy(alpha = 0.25f)))
+                } else {
+                    cardSheenBorderBrush()
+                },
                 shape = shape
             )
             .tvFocusRing(shape = shape, scaleOnFocus = 1.045f, animationsEnabled = animationsEnabled)
@@ -552,9 +752,7 @@ fun TrendingRankCard(
                 model = video.thumbnailUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(0.32f)
+                modifier = Modifier.fillMaxSize().alpha(0.32f)
             )
             AsyncImage(
                 model = video.thumbnailUrl,
@@ -576,8 +774,8 @@ fun TrendingRankCard(
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.42f),
-                        0.42f to Color.Black.copy(alpha = 0.14f),
-                        1f to Color.Black.copy(alpha = 0.92f)
+                        0.40f to Color.Black.copy(alpha = 0.14f),
+                        1f to Color(0xFF05070E).copy(alpha = 0.94f)
                     )
                 )
         )
@@ -591,7 +789,7 @@ fun TrendingRankCard(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(9.dp))
                     .background(rankColor)
                     .padding(horizontal = 8.dp, vertical = 2.5.dp)
             ) {

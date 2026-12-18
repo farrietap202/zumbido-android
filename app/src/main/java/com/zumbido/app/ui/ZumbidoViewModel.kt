@@ -19,6 +19,7 @@ import com.zumbido.app.model.SortMode
 import com.zumbido.app.model.UserPreferences
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.util.ContentFilter
 import com.zumbido.app.util.Formatters
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,6 +59,13 @@ data class SearchUiState(
     val searchPage: Int = 0
 )
 
+data class ZappingUiState(
+    val selectedPlatform: Platform? = null,
+    val selectedHashtag: String? = null,
+    val remoteResults: List<ViralVideo> = emptyList(),
+    val isSearchingRemote: Boolean = false
+)
+
 class ZumbidoViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as ZumbidoApplication
@@ -89,6 +97,11 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
     private val _searchState = MutableStateFlow(SearchUiState())
     val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
 
+    private val _zappingState = MutableStateFlow(ZappingUiState())
+    val zappingState: StateFlow<ZappingUiState> = _zappingState.asStateFlow()
+
+    private var zappingSearchJob: Job? = null
+
     private val _activeVideo = MutableStateFlow<ViralVideo?>(null)
     val activeVideo: StateFlow<ViralVideo?> = _activeVideo.asStateFlow()
 
@@ -118,9 +131,11 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
     private var sleepTimerJob: Job? = null
 
     val filteredHomeVideos: StateFlow<List<ViralVideo>> = _homeState
-        .combine(preferences) { home, _ ->
+        .combine(preferences) { home, prefs ->
+            val hidden = prefs.hiddenHashtags.map { Formatters.normalizeTagSlug(it) }.filter { it.isNotBlank() }.toSet()
+            val visiblePool = if (hidden.isEmpty()) home.allVideos else home.allVideos.filterNot { ContentFilter.hasHiddenHashtag(it, hidden) }
             SearchEngine.filterAndRank(
-                videos = home.allVideos,
+                videos = visiblePool,
                 platform = home.selectedPlatform,
                 category = home.selectedCategory,
                 sortMode = home.sortMode,
@@ -130,8 +145,10 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val topTrendingVideos: StateFlow<List<ViralVideo>> = _homeState
-        .combine(preferences) { home, _ ->
-            home.allVideos
+        .combine(preferences) { home, prefs ->
+            val hidden = prefs.hiddenHashtags.map { Formatters.normalizeTagSlug(it) }.filter { it.isNotBlank() }.toSet()
+            val visiblePool = if (hidden.isEmpty()) home.allVideos else home.allVideos.filterNot { ContentFilter.hasHiddenHashtag(it, hidden) }
+            visiblePool
                 .sortedWith(compareByDescending<ViralVideo> { it.viralScore }.thenByDescending { it.views })
                 .take(10)
         }
@@ -139,10 +156,43 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
 
     val trendingHashtags: StateFlow<List<HashtagTrend>> = combine(
         _homeState,
-        _searchState
-    ) { home, search ->
+        _searchState,
+        preferences
+    ) { home, search, prefs ->
+        val hidden = prefs.hiddenHashtags.map { Formatters.normalizeTagSlug(it) }.filter { it.isNotBlank() }.toSet()
         val pool = (search.remoteResults + home.allVideos).distinctBy { it.id }
-        SearchEngine.extractTrendingHashtags(pool, limit = 24)
+        SearchEngine.extractTrendingHashtags(pool, limit = 32)
+            .filterNot { Formatters.normalizeTagSlug(it.tag) in hidden }
+            .take(24)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val zappingVideos: StateFlow<List<ViralVideo>> = combine(
+        _homeState,
+        _zappingState,
+        preferences
+    ) { home, zap, prefs ->
+        val hidden = prefs.hiddenHashtags.map { Formatters.normalizeTagSlug(it) }.filter { it.isNotBlank() }.toSet()
+        val pool = LinkedHashMap<String, ViralVideo>()
+        val remoteIds = HashSet<String>(zap.remoteResults.size)
+        zap.remoteResults.forEach {
+            pool[it.id] = it
+            remoteIds.add(it.id)
+        }
+        home.allVideos.forEach { pool.putIfAbsent(it.id, it) }
+
+        val activeTag = zap.selectedHashtag?.trim()?.takeIf { it.length >= 2 }
+        val activeSlug = activeTag?.let { Formatters.normalizeTagSlug(it) }
+        val effectiveHidden = if (activeSlug != null) hidden - activeSlug else hidden
+        val visiblePool = pool.values.filterNot { ContentFilter.hasHiddenHashtag(it, effectiveHidden) }
+
+        SearchEngine.filterAndRank(
+            videos = visiblePool,
+            query = activeTag.orEmpty(),
+            searchMode = if (activeTag != null) SearchMode.HASHTAG else SearchMode.ALL,
+            platform = zap.selectedPlatform,
+            sortMode = SortMode.MOST_VIRAL,
+            remoteMatchedIds = remoteIds
+        )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val autocompleteSuggestions: StateFlow<List<SearchSuggestion>> = combine(
@@ -163,8 +213,12 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
 
     val searchResults: StateFlow<List<ViralVideo>> = combine(
         _searchState,
-        _homeState
-    ) { search, home ->
+        _homeState,
+        preferences
+    ) { search, home, prefs ->
+        val hidden = prefs.hiddenHashtags.map { Formatters.normalizeTagSlug(it) }.filter { it.isNotBlank() }.toSet()
+        val querySlug = Formatters.normalizeTagSlug(search.query)
+        val effectiveHidden = if (querySlug.isNotBlank()) hidden - querySlug else hidden
         val pool = LinkedHashMap<String, ViralVideo>()
         val remoteIds = HashSet<String>(search.remoteResults.size)
         search.remoteResults.forEach {
@@ -173,8 +227,11 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
         }
         home.allVideos.forEach { pool.putIfAbsent(it.id, it) }
 
+        val visiblePool = if (effectiveHidden.isEmpty()) pool.values.toList()
+        else pool.values.filterNot { ContentFilter.hasHiddenHashtag(it, effectiveHidden) }
+
         SearchEngine.filterAndRank(
-            videos = pool.values.toList(),
+            videos = visiblePool,
             query = search.query,
             searchMode = search.searchMode,
             platform = search.selectedPlatform,
@@ -267,6 +324,89 @@ class ZumbidoViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             refreshCacheSize()
+        }
+    }
+
+    fun setZappingPlatform(platform: Platform?) {
+        _zappingState.update { it.copy(selectedPlatform = platform) }
+        val activeTag = _zappingState.value.selectedHashtag
+        if (!activeTag.isNullOrBlank()) {
+            fetchZappingHashtagLive(activeTag, platform)
+        } else if (platform != null) {
+            val matching = _homeState.value.allVideos.count { it.platform == platform }
+            if (matching < 18) {
+                loadMoreHomeVideos()
+            }
+        }
+    }
+
+    fun setZappingHashtag(rawTag: String?) {
+        zappingSearchJob?.cancel()
+        val slug = rawTag?.let { Formatters.normalizeTagSlug(it) }?.takeIf { it.length >= 2 }
+        if (slug == null) {
+            _zappingState.update { it.copy(selectedHashtag = null, remoteResults = emptyList(), isSearchingRemote = false) }
+            return
+        }
+        _zappingState.update { it.copy(selectedHashtag = slug, remoteResults = emptyList()) }
+        fetchZappingHashtagLive(slug, _zappingState.value.selectedPlatform)
+    }
+
+    fun clearZappingFilters() {
+        zappingSearchJob?.cancel()
+        _zappingState.value = ZappingUiState()
+    }
+
+    private fun fetchZappingHashtagLive(slug: String, platform: Platform?) {
+        zappingSearchJob?.cancel()
+        zappingSearchJob = viewModelScope.launch {
+            _zappingState.update { it.copy(isSearchingRemote = true) }
+            val live = runCatching {
+                viralRepo.searchLiveAcrossPlatforms(
+                    query = slug,
+                    region = preferences.value.region,
+                    platformFilter = platform,
+                    searchMode = SearchMode.HASHTAG,
+                    page = 0
+                )
+            }.getOrDefault(emptyList())
+            _zappingState.update { curr ->
+                if (curr.selectedHashtag == slug) {
+                    curr.copy(remoteResults = live, isSearchingRemote = false)
+                } else curr
+            }
+        }
+    }
+
+    fun hideHashtag(rawTag: String) {
+        val slug = Formatters.normalizeTagSlug(rawTag)
+        if (slug.length < 2) return
+        viewModelScope.launch {
+            settingsRepo.updatePreferences { prefs ->
+                val existing = prefs.hiddenHashtags.map { Formatters.normalizeTagSlug(it) }
+                if (slug in existing) prefs
+                else prefs.copy(hiddenHashtags = (prefs.hiddenHashtags + slug).distinct())
+            }
+            if (_zappingState.value.selectedHashtag == slug) {
+                setZappingHashtag(null)
+            }
+            showToast("Ocultado #$slug · Puedes restaurarlo en Ajustes")
+        }
+    }
+
+    fun unhideHashtag(rawTag: String) {
+        val slug = Formatters.normalizeTagSlug(rawTag)
+        viewModelScope.launch {
+            settingsRepo.updatePreferences { prefs ->
+                prefs.copy(hiddenHashtags = prefs.hiddenHashtags.filterNot { Formatters.normalizeTagSlug(it) == slug })
+            }
+            showToast("Restaurado #$slug en el feed")
+        }
+    }
+
+    fun clearHiddenHashtags() {
+        viewModelScope.launch {
+            settingsRepo.updatePreferences { it.copy(hiddenHashtags = emptyList()) }
+            showToast("Todos los hashtags ocultos fueron restaurados")
         }
     }
 

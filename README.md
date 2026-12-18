@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/farrietap202/zumbido-android/releases/latest">
-    <img src="https://img.shields.io/badge/Descargar_APK-v1.8.0_Universal-FF2E63?style=for-the-badge&logo=android&logoColor=white" alt="Descargar APK" />
+    <img src="https://img.shields.io/badge/Descargar_APK-v1.9.0_Universal-FF2E63?style=for-the-badge&logo=android&logoColor=white" alt="Descargar APK" />
   </a>
   <img src="https://img.shields.io/badge/Android-7.0%2B_(API_24)-00C9A7?style=for-the-badge" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/Android_TV-Compatible-7B61FF?style=for-the-badge" alt="Android TV" />
@@ -21,7 +21,7 @@
 
 ## 📥 Descarga Directa (APK Listo para Instalar)
 
-👉 **[Descargar Zumbido-v1.8.0-universal.apk](https://github.com/farrietap202/zumbido-android/releases/download/v1.8.0/Zumbido-v1.8.0-universal.apk)**
+👉 **[Descargar Zumbido-v1.9.0-universal.apk](https://github.com/farrietap202/zumbido-android/releases/download/v1.9.0/Zumbido-v1.9.0-universal.apk)**
 
 Compatible con:
 - 📱 **Teléfonos Android** (vertical y horizontal, pantallas pequeñas a grandes)
@@ -65,7 +65,8 @@ Compatible con:
 - Personaliza estilo de tarjetas (`Tarjetas Amplias`, `Cuadrícula Compacta`, `Lista Cinematográfica`), redondez de bordes, tamaño de texto (incluyendo modo grande para TV) y estilo de etiquetas.
 
 ### 🚀 Funciones Únicas Extra
-- **⚡ Modo Zapping Multired**: feed vertical inmersivo (desliza en móvil o usa ▲/▼ en Android TV) mezclando virales al azar de las 4 redes.
+- **⚡ Modo Zapping Multired con Filtros Rápidos**: feed vertical inmersivo con reproducción directa, doble toque para guardar con corazón animado, filtro por **una sola plataforma** o por un **`#hashtag` concreto** y opción para **ocultar `#hashtags`** no deseados (gestionables desde Ajustes).
+- **✨ Interfaz Moderna Premium**: barra de navegación flotante de cristal, tarjeta destacada *Hero Spotlight* `#1 Viral Ahora`, esqueletos *shimmer*, controles segmentados y bordes luminosos adaptados a cada paleta.
 - **🎲 Ruleta Viral ("Sorpréndeme")**: abre un video viral aleatorio al instante.
 - **🔥 Viralómetro (0–99)** y carrusel **Top 10 Virales del Momento**.
 - **❤️ Guardados e Historial** con almacenamiento local persistente.

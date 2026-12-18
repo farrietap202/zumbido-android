@@ -73,6 +73,7 @@ import com.zumbido.app.ui.HomeUiState
 import com.zumbido.app.ui.components.ActionCircleButton
 import com.zumbido.app.ui.components.CompactGridVideoCard
 import com.zumbido.app.ui.components.HashtagChip
+import com.zumbido.app.ui.components.HeroSpotlightCard
 import com.zumbido.app.ui.components.SectionHeader
 import com.zumbido.app.ui.components.ShimmerVideoCardPlaceholder
 import com.zumbido.app.ui.components.TrendingRankCard
@@ -108,6 +109,7 @@ fun HomeScreen(
     onOpenImportUrl: () -> Unit,
     onOpenSearch: (Boolean) -> Unit,
     onHashtagClick: (String) -> Unit,
+    onHashtagLongClick: (String) -> Unit,
     onOpenVideo: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
     onDownloadVideo: (ViralVideo) -> Unit,
@@ -307,13 +309,26 @@ fun HomeScreen(
                 start = adaptive.horizontalPadding,
                 end = adaptive.horizontalPadding,
                 top = 6.dp,
-                bottom = 32.dp
+                bottom = if (adaptive.useNavigationRail) 32.dp else 108.dp
             ),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Spacious Quick Actions Row: Region + Ruleta Viral + Mezclar
+            // Cinematic #1 Viral Spotlight Card
+            if (topTrending.isNotEmpty() && homeState.selectedPlatform == null && homeState.selectedCategory == VideoCategory.ALL) {
+                item(span = { GridItemSpan(maxLineSpan) }, key = "hero_spotlight") {
+                    HeroSpotlightCard(
+                        video = topTrending.first(),
+                        badgeStyle = preferences.badgeStyle,
+                        animationsEnabled = preferences.animationsEnabled,
+                        onPlay = { onOpenVideo(topTrending.first()) },
+                        onSurpriseMe = onSurpriseMe
+                    )
+                }
+            }
+
+            // Sleek Quick Actions Row: Region + Ruleta Viral + Mezclar
             item(span = { GridItemSpan(maxLineSpan) }, key = "hero_actions") {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -456,7 +471,8 @@ fun HomeScreen(
                                     count = trend.count,
                                     platforms = trend.platforms,
                                     animationsEnabled = preferences.animationsEnabled,
-                                    onClick = { onHashtagClick(trend.tag) }
+                                    onClick = { onHashtagClick(trend.tag) },
+                                    onLongClick = { onHashtagLongClick(trend.tag) }
                                 )
                             }
                         }
@@ -464,8 +480,9 @@ fun HomeScreen(
                 }
             }
 
-            // Top 10 Virales del Momento Carousel
-            if (topTrending.isNotEmpty() && homeState.selectedPlatform == null && homeState.selectedCategory == VideoCategory.ALL) {
+            // Top Virales del Momento Carousel (#2..#10 when Spotlight shows #1)
+            val carouselItems = if (topTrending.size > 1) topTrending.drop(1) else emptyList()
+            if (carouselItems.isNotEmpty() && homeState.selectedPlatform == null && homeState.selectedCategory == VideoCategory.ALL) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "top_trending_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionHeader(
@@ -475,10 +492,10 @@ fun HomeScreen(
                             trailingText = "Top ${topTrending.size}"
                         )
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            itemsIndexed(topTrending, key = { _, v -> "top_${v.id}" }) { idx, video ->
+                            itemsIndexed(carouselItems, key = { _, v -> "top_${v.id}" }) { idx, video ->
                                 TrendingRankCard(
                                     video = video,
-                                    rank = idx + 1,
+                                    rank = idx + 2,
                                     badgeStyle = preferences.badgeStyle,
                                     animationsEnabled = preferences.animationsEnabled,
                                     onClick = { onOpenVideo(video) }
@@ -624,7 +641,8 @@ fun HomeScreen(
                             onToggleFavorite = { onToggleFavorite(video) },
                             onDownload = { onDownloadVideo(video) },
                             onShare = { onShareVideo(video) },
-                            onHashtagClick = onHashtagClick
+                            onHashtagClick = onHashtagClick,
+                            onHashtagLongClick = onHashtagLongClick
                         )
                     }
                 }

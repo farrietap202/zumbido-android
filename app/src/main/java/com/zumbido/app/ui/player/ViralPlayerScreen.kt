@@ -137,6 +137,7 @@ fun ViralPlayerScreen(
     onDownload: () -> Unit,
     onCapturedMediaUrl: (String, String) -> Unit,
     onHashtagClick: (String) -> Unit,
+    onHashtagLongClick: (String) -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit
 ) {
@@ -242,6 +243,7 @@ fun ViralPlayerScreen(
                         onDownload = onDownload,
                         onPlayNextRandom = onPlayNextRandom,
                         onHashtagClick = onHashtagClick,
+                        onHashtagLongClick = onHashtagLongClick,
                         onShare = onShare,
                         onOpenExternal = onOpenExternal
                     )
@@ -355,6 +357,7 @@ fun ViralPlayerScreen(
                                 onDownload = onDownload,
                                 onPlayNextRandom = onPlayNextRandom,
                                 onHashtagClick = onHashtagClick,
+                                onHashtagLongClick = onHashtagLongClick,
                                 onShare = onShare,
                                 onOpenExternal = onOpenExternal
                             )
@@ -1001,6 +1004,7 @@ private fun PlayerMetaSummary(
     onDownload: () -> Unit,
     onPlayNextRandom: () -> Unit,
     onHashtagClick: (String) -> Unit,
+    onHashtagLongClick: (String) -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit
 ) {
@@ -1051,7 +1055,8 @@ private fun PlayerMetaSummary(
                     HashtagChip(
                         tag = tag,
                         compact = false,
-                        onClick = { onHashtagClick(tag) }
+                        onClick = { onHashtagClick(tag) },
+                        onLongClick = { onHashtagLongClick(tag) }
                     )
                 }
             }

@@ -18,6 +18,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,10 +63,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zumbido.app.data.UpdateCheckStatus
 import com.zumbido.app.model.HashtagTrend
@@ -70,12 +78,15 @@ import com.zumbido.app.model.SearchMode
 import com.zumbido.app.model.SearchSuggestion
 import com.zumbido.app.model.ThemeMode
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.ui.ZappingUiState
 import com.zumbido.app.ui.ZumbidoViewModel
 import com.zumbido.app.ui.components.AppUpdateDialog
 import com.zumbido.app.ui.components.ExitConfirmDialog
+import com.zumbido.app.ui.components.HashtagActionDialog
 import com.zumbido.app.ui.components.ImportUrlDialog
 import com.zumbido.app.ui.components.SleepTimerReachedDialog
 import com.zumbido.app.ui.components.ZumbidoLogoBadge
+import com.zumbido.app.util.Formatters
 import com.zumbido.app.ui.player.ViralPlayerScreen
 import com.zumbido.app.ui.screens.HomeScreen
 import com.zumbido.app.ui.screens.SavedScreen
@@ -190,6 +201,8 @@ private fun ZumbidoAppRoot(
     val topTrending by viewModel.topTrendingVideos.collectAsStateWithLifecycle()
     val trendingHashtags by viewModel.trendingHashtags.collectAsStateWithLifecycle()
     val autocompleteSuggestions by viewModel.autocompleteSuggestions.collectAsStateWithLifecycle()
+    val zappingState by viewModel.zappingState.collectAsStateWithLifecycle()
+    val zappingVideos by viewModel.zappingVideos.collectAsStateWithLifecycle()
     val searchState by viewModel.searchState.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val favorites by viewModel.favorites.collectAsStateWithLifecycle()
@@ -213,11 +226,18 @@ private fun ZumbidoAppRoot(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showExitDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    var selectedHashtagForDialog by remember { mutableStateOf<String?>(null) }
 
     fun navigateToHashtagSearch(rawTag: String) {
         viewModel.closePlayer()
         currentTab = MainTab.SEARCH
         viewModel.searchByHashtag(rawTag)
+    }
+
+    fun navigateToZappingHashtag(rawTag: String) {
+        viewModel.closePlayer()
+        currentTab = MainTab.ZAPPING
+        viewModel.setZappingHashtag(rawTag)
     }
 
     fun openSearchTab(hashtagMode: Boolean) {
@@ -369,6 +389,8 @@ private fun ZumbidoAppRoot(
                             topTrending = topTrending,
                             trendingHashtags = trendingHashtags,
                             autocompleteSuggestions = autocompleteSuggestions,
+                            zappingState = zappingState,
+                            zappingVideos = zappingVideos,
                             searchState = searchState,
                             searchResults = searchResults,
                             favorites = favorites,
@@ -386,6 +408,7 @@ private fun ZumbidoAppRoot(
                             onOpenImportDialog = { showImportDialog = true },
                             onOpenSearch = ::openSearchTab,
                             onHashtagClick = ::navigateToHashtagSearch,
+                            onHashtagLongClick = { selectedHashtagForDialog = it },
                             onShareVideo = ::shareVideo,
                             onOpenGitHub = { openExternalUrl(MainActivity.GITHUB_REPO_URL) },
                             onRequestExit = { showExitDialog = true }
@@ -393,55 +416,12 @@ private fun ZumbidoAppRoot(
                     }
                 }
             } else {
-                // Phone Portrait Layout with Bottom NavigationBar
-                Scaffold(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    bottomBar = {
-                        Surface(
-                            color = ext.glassSurface,
-                            tonalElevation = 6.dp
-                        ) {
-                            Column {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(1.dp)
-                                        .background(ext.cardBorder.copy(alpha = 0.7f))
-                                )
-                                NavigationBar(
-                                    containerColor = Color.Transparent,
-                                    tonalElevation = 0.dp
-                                ) {
-                                    MainTab.entries.forEach { tab ->
-                                        val selected = currentTab == tab
-                                        NavigationBarItem(
-                                            selected = selected,
-                                            onClick = { currentTab = tab },
-                                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                            label = {
-                                                Text(
-                                                    text = tab.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                    softWrap = false
-                                                )
-                                            },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                selectedIconColor = Color.White,
-                                                selectedTextColor = ext.accentPrimary,
-                                                indicatorColor = ext.accentPrimary
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                ) { innerPadding ->
+                // Phone Portrait Layout with Floating Glass Pill Navigation Dock
+                Box(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(innerPadding)
+                            .then(if (currentTab == MainTab.ZAPPING) Modifier else Modifier.statusBarsPadding())
                     ) {
                         TabContentHost(
                             currentTab = currentTab,
@@ -451,6 +431,8 @@ private fun ZumbidoAppRoot(
                             topTrending = topTrending,
                             trendingHashtags = trendingHashtags,
                             autocompleteSuggestions = autocompleteSuggestions,
+                            zappingState = zappingState,
+                            zappingVideos = zappingVideos,
                             searchState = searchState,
                             searchResults = searchResults,
                             favorites = favorites,
@@ -468,11 +450,21 @@ private fun ZumbidoAppRoot(
                             onOpenImportDialog = { showImportDialog = true },
                             onOpenSearch = ::openSearchTab,
                             onHashtagClick = ::navigateToHashtagSearch,
+                            onHashtagLongClick = { selectedHashtagForDialog = it },
                             onShareVideo = ::shareVideo,
                             onOpenGitHub = { openExternalUrl(MainActivity.GITHUB_REPO_URL) },
                             onRequestExit = { showExitDialog = true }
                         )
                     }
+
+                    FloatingGlassDock(
+                        currentTab = currentTab,
+                        onSelectTab = { currentTab = it },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
                 }
             }
 
@@ -502,6 +494,7 @@ private fun ZumbidoAppRoot(
                     onDownload = { viewModel.downloadVideo(playing) },
                     onCapturedMediaUrl = viewModel::registerCapturedMediaUrl,
                     onHashtagClick = ::navigateToHashtagSearch,
+                    onHashtagLongClick = { selectedHashtagForDialog = it },
                     onShare = { shareVideo(playing) },
                     onOpenExternal = { openExternalUrl(playing.videoUrl) }
                 )
@@ -517,7 +510,7 @@ private fun ZumbidoAppRoot(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 72.dp)
+                        .padding(horizontal = 16.dp, vertical = 92.dp)
                         .fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
@@ -565,6 +558,22 @@ private fun ZumbidoAppRoot(
                 )
             }
 
+            selectedHashtagForDialog?.let { rawTag ->
+                val slug = Formatters.normalizeTagSlug(rawTag)
+                val isHidden = preferences.hiddenHashtags.any { Formatters.normalizeTagSlug(it) == slug }
+                HashtagActionDialog(
+                    tag = rawTag,
+                    isHidden = isHidden,
+                    onDismiss = { selectedHashtagForDialog = null },
+                    onSearchGlobal = { navigateToHashtagSearch(rawTag) },
+                    onFilterInZapping = { navigateToZappingHashtag(rawTag) },
+                    onToggleHide = {
+                        if (isHidden) viewModel.unhideHashtag(rawTag)
+                        else viewModel.hideHashtag(rawTag)
+                    }
+                )
+            }
+
             if (sleepTimerExpired) {
                 SleepTimerReachedDialog(
                     onContinue = { viewModel.dismissSleepTimerAlert() },
@@ -593,6 +602,82 @@ private fun ZumbidoAppRoot(
 }
 
 @Composable
+private fun FloatingGlassDock(
+    currentTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ext = LocalZumbidoColors.current
+    val dockShape = RoundedCornerShape(28.dp)
+    Surface(
+        shape = dockShape,
+        color = ext.floatingDockSurface,
+        shadowElevation = 14.dp,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                listOf(
+                    ext.cardSheenTop,
+                    ext.cardBorderHighlight.copy(alpha = 0.65f),
+                    ext.cardBorder.copy(alpha = 0.5f)
+                )
+            )
+        ),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+        ) {
+            MainTab.entries.forEach { tab ->
+                val selected = currentTab == tab
+                val itemShape = RoundedCornerShape(20.dp)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(itemShape)
+                        .then(
+                            if (selected) {
+                                Modifier.background(
+                                    Brush.horizontalGradient(
+                                        listOf(ext.accentPrimary, ext.accentTertiary.copy(alpha = 0.92f))
+                                    )
+                                )
+                            } else Modifier
+                        )
+                        .clickable { onSelectTab(tab) }
+                        .padding(vertical = 7.dp, horizontal = 2.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(if (selected) 21.dp else 20.dp)
+                        )
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = tab.label,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                fontSize = 9.5.sp
+                            ),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun TabContentHost(
     currentTab: MainTab,
     viewModel: ZumbidoViewModel,
@@ -601,6 +686,8 @@ private fun TabContentHost(
     topTrending: List<ViralVideo>,
     trendingHashtags: List<HashtagTrend>,
     autocompleteSuggestions: List<SearchSuggestion>,
+    zappingState: ZappingUiState,
+    zappingVideos: List<ViralVideo>,
     searchState: com.zumbido.app.ui.SearchUiState,
     searchResults: List<ViralVideo>,
     favorites: List<ViralVideo>,
@@ -618,6 +705,7 @@ private fun TabContentHost(
     onOpenImportDialog: () -> Unit,
     onOpenSearch: (Boolean) -> Unit,
     onHashtagClick: (String) -> Unit,
+    onHashtagLongClick: (String) -> Unit,
     onShareVideo: (ViralVideo) -> Unit,
     onOpenGitHub: () -> Unit,
     onRequestExit: () -> Unit
@@ -651,23 +739,30 @@ private fun TabContentHost(
             onOpenImportUrl = onOpenImportDialog,
             onOpenSearch = onOpenSearch,
             onHashtagClick = onHashtagClick,
+            onHashtagLongClick = onHashtagLongClick,
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onDownloadVideo = viewModel::downloadVideo,
             onShareVideo = onShareVideo
         )
         MainTab.ZAPPING -> ZappingScreen(
-            videos = homeState.allVideos,
+            videos = zappingVideos,
+            allCatalogVideos = homeState.allVideos,
+            zappingState = zappingState,
+            trendingHashtags = trendingHashtags,
             favoriteIds = favoriteIds,
             preferences = preferences,
             adaptive = adaptive,
+            onSelectPlatform = viewModel::setZappingPlatform,
+            onSelectHashtag = viewModel::setZappingHashtag,
+            onClearFilters = viewModel::clearZappingFilters,
             onResolveInlineVideo = viewModel::resolveForInlineZapping,
             onCapturedMediaUrl = viewModel::registerCapturedMediaUrl,
             onLoadMore = viewModel::loadMoreHomeVideos,
             onOpenFullDetails = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onDownloadVideo = viewModel::downloadVideo,
-            onHashtagClick = onHashtagClick,
+            onHashtagLongClick = onHashtagLongClick,
             onShareVideo = onShareVideo
         )
         MainTab.SEARCH -> SearchScreen(
@@ -684,6 +779,7 @@ private fun TabContentHost(
             onSubmitQuery = { q, mode -> viewModel.submitSearch(q, mode) },
             onSelectSearchMode = viewModel::setSearchMode,
             onHashtagClick = onHashtagClick,
+            onHashtagLongClick = onHashtagLongClick,
             onVoiceSearch = onLaunchVoiceSearch,
             onSelectPlatform = viewModel::setSearchPlatform,
             onSelectCategory = viewModel::setSearchCategory,
@@ -709,6 +805,7 @@ private fun TabContentHost(
             onDownloadVideo = viewModel::downloadVideo,
             onDeleteDownload = viewModel::deleteDownloadedVideo,
             onHashtagClick = onHashtagClick,
+            onHashtagLongClick = onHashtagLongClick,
             onShareVideo = onShareVideo,
             onClearHistory = viewModel::clearWatchHistory
         )
@@ -718,6 +815,9 @@ private fun TabContentHost(
             updateStatus = updateStatus,
             adaptive = adaptive,
             onUpdatePreferences = viewModel::updatePreferences,
+            onHideHashtag = viewModel::hideHashtag,
+            onUnhideHashtag = viewModel::unhideHashtag,
+            onClearHiddenHashtags = viewModel::clearHiddenHashtags,
             onCheckAppUpdate = onCheckAppUpdate,
             onClearCaches = viewModel::clearAllCaches,
             onClearHistory = {
