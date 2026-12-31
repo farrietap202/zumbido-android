@@ -13,6 +13,8 @@ import com.zumbido.app.util.Formatters
 import com.zumbido.app.util.MediaExpiry
 import com.zumbido.app.util.PublishedTime
 import com.zumbido.app.util.SpanishContent
+import java.net.InetAddress
+import java.net.ServerSocket
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -23,8 +25,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.net.InetAddress
-import java.net.ServerSocket
 
 class RegionAndFeedTest {
 
@@ -56,6 +56,9 @@ class RegionAndFeedTest {
         assertEquals(HispanicRegion.MX, HispanicRegion.fromCountryCode("MX"))
         assertNull(HispanicRegion.fromCountryCode("JP"))
         assertNull(HispanicRegion.fromCountryCode(null))
+        assertEquals("memes costa rica viral", HispanicRegion.CR.localize("memes español viral"))
+        assertEquals("recetas costa rica", HispanicRegion.CR.localize("recetas"))
+        assertEquals("recetas", HispanicRegion.ALL_HISPANIC.localize("recetas"))
     }
 
     @Test

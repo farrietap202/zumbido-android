@@ -6,6 +6,9 @@ MODE=$1 OLD=$2 NEW=$3 OUT=$4
 PKG=com.zumbido.app
 mkdir -p "$OUT"
 
+# The emulator can stop answering; fail quickly instead of hanging until the job times out
+adb() { timeout 60 "$(type -P adb)" "$@"; }
+
 fail() { echo "::error::$*"; shot failure; adb logcat -d > "$OUT/logcat.txt"; exit 1; }
 shot() { adb exec-out screencap -p > "$OUT/$MODE-$1.png"; }
 alive() {
@@ -42,11 +45,13 @@ adb shell dumpsys package $PKG | grep -m1 versionName
 launch; sleep 25; alive "first launch after updating"; shot 01-home
 
 if [ "$MODE" = tv ]; then
-  for key in DPAD_DOWN DPAD_DOWN DPAD_DOWN; do adb shell input keyevent KEYCODE_$key; sleep 1; done
-  shot 02-focus
-  adb shell input keyevent KEYCODE_DPAD_CENTER; sleep 10; alive "one press of OK"; shot 03-after-ok
-  for key in DPAD_RIGHT DPAD_DOWN DPAD_DOWN; do adb shell input keyevent KEYCODE_$key; sleep 1; done
-  alive "remote control navigation"; shot 04-navigation
+  press() { for key in "$@"; do adb shell input keyevent "KEYCODE_$key"; sleep 1; done; }
+  press DPAD_DOWN DPAD_RIGHT; shot 02-focus-content
+  press DPAD_DOWN; shot 03-focus-next
+  tap_focus=$(dump | grep -c 'focused="true"'); echo "focused elements: $tap_focus"
+  press DPAD_CENTER; sleep 12; alive "one press of OK"; shot 04-after-ok
+  press DPAD_DOWN DPAD_RIGHT DPAD_CENTER; sleep 2; alive "remote control navigation"; shot 05-navigation
+  press BACK; sleep 3; alive "back"; shot 06-back
   exit 0
 fi
 

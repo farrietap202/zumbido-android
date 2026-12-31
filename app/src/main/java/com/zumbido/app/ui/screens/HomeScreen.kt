@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -52,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,6 +121,17 @@ fun HomeScreen(
     val columns = adaptive.gridColumns(preferences.layoutStyle)
     var regionMenuExpanded by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    // The grid keeps its position by item, so sections that arrive a moment later (the #1 card,
+    // hashtags) would end up hidden above. Stay at the top until the user actually scrolls.
+    var userScrolled by remember { mutableStateOf(false) }
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.isScrollInProgress }.collect {
+            userScrolled = gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    LaunchedEffect(topTrending.isNotEmpty(), trendingHashtags.isNotEmpty(), topTrending.firstOrNull()?.id) {
+        if (!userScrolled) gridState.scrollToItem(0)
+    }
     val platformCounts = remember(homeState.allVideos) { homeState.allVideos.groupingBy { it.platform }.eachCount() }
 
     val shouldAutoLoadMore by remember(filteredVideos.size, homeState.isLoadingMore, homeState.isRefreshing) {
@@ -493,7 +506,9 @@ fun HomeScreen(
                             tint = ext.accentPrimary,
                             trailingText = "Top ${topTrending.size}"
                         )
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // A new ranking starts from #2 again instead of following the old position
+                        val rankingState = remember(carouselItems.map { it.id }) { LazyListState() }
+                        LazyRow(state = rankingState, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             itemsIndexed(carouselItems, key = { _, v -> "top_${v.id}" }) { idx, video ->
                                 TrendingRankCard(
                                     video = video,

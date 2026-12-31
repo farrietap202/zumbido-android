@@ -83,6 +83,13 @@ enum class HispanicRegion(
     CL("Chile", "🇨🇱", "CL", "chile"),
     PE("Perú", "🇵🇪", "PE", "peru");
 
+    /** Turns a generic Spanish query into one about this country. */
+    fun localize(query: String): String = when {
+        this == ALL_HISPANIC -> query
+        "español" in query -> query.replace("español", searchHint)
+        else -> "$query $searchHint"
+    }
+
     companion object {
         val countries: List<HispanicRegion> = entries.filter { it != ALL_HISPANIC }
 

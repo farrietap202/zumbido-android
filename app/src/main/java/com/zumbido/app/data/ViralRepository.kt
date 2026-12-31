@@ -116,7 +116,7 @@ class ViralRepository(
         forcedCategory: VideoCategory? = null
     ): List<ViralVideo> = orEmptyAfter(10_000L) {
         youtubeSource.searchSpanishVideos(
-            query = query.replace("español", region.searchHint),
+            query = region.localize(query),
             region = region,
             forcedCategory = forcedCategory,
             maxItems = maxItems,
