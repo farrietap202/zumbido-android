@@ -33,7 +33,8 @@ object ContentFilter {
         "liga mx", "ligamx", "chivas", "chivasdelguadalajara", "cruz azul",
         "copa america", "mundial", "tenis", "beisbol", "nfl", "fifa",
         "libertadores", "boca juniors", "river plate", "atletico de madrid",
-        "el clasico", "fichajes", "balon de oro", "deportivo", "cancha"
+        "el clasico", "fichajes", "balon de oro", "deportivo", "cancha",
+        "saprissa", "alajuelense", "herediano", "cartagines", "fedefut", "la sele"
     )
 
     private val sponsoredBlockedTerms = listOf(

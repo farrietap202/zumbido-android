@@ -6,12 +6,12 @@ import com.zumbido.app.model.PlaybackSource
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.util.Formatters
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.net.URLEncoder
 
 /**
  * Detects and parses pasted or shared URLs from TikTok, Instagram, YouTube, and Facebook
@@ -48,7 +48,7 @@ class DirectUrlParser(private val client: OkHttpClient) {
         }
     }
 
-    private fun parseYouTube(url: String): ViralVideo? {
+    private suspend fun parseYouTube(url: String): ViralVideo? {
         val idRegexes = listOf(
             Regex("""(?:youtube\.com/watch\?.*?v=)([A-Za-z0-9_-]{11})"""),
             Regex("""(?:youtu\.be/)([A-Za-z0-9_-]{11})"""),
@@ -60,18 +60,16 @@ class DirectUrlParser(private val client: OkHttpClient) {
 
         var title = "Video viral de YouTube"
         var author = "YouTube"
-        runCatching {
-            val encoded = URLEncoder.encode("https://www.youtube.com/watch?v=$videoId", "UTF-8")
-            val req = Request.Builder()
-                .url("https://www.youtube.com/oembed?url=$encoded&format=json")
-                .header("User-Agent", "Mozilla/5.0")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val obj = JSONObject(resp.body?.string().orEmpty())
-                    title = obj.optString("title", title)
-                    author = obj.optString("author_name", author)
-                }
+        val encoded = URLEncoder.encode("https://www.youtube.com/watch?v=$videoId", "UTF-8")
+        val request = Request.Builder()
+            .url("https://www.youtube.com/oembed?url=$encoded&format=json")
+            .header("User-Agent", "Mozilla/5.0")
+            .build()
+        client.fetchText(request)?.let { raw ->
+            runCatching {
+                val obj = JSONObject(raw)
+                title = obj.optString("title", title)
+                author = obj.optString("author_name", author)
             }
         }
 
@@ -88,55 +86,46 @@ class DirectUrlParser(private val client: OkHttpClient) {
             videoUrl = "https://www.youtube.com/watch?v=$videoId",
             embedUrl = "https://www.youtube-nocookie.com/embed/$videoId?autoplay=1&playsinline=1&rel=0&hl=es",
             playbackSource = PlaybackSource.YOUTUBE_EMBED,
-            views = 120_000L,
-            likes = 14_500L,
-            comments = 980L,
-            durationSeconds = if (isShort) 45 else 180,
             publishedLabel = "Enlace directo",
             tags = Formatters.extractHashtags(title, maxCount = 8) + listOf("YouTube"),
             isVertical = isShort,
-            viralScore = 90
+            viralScore = Formatters.UNKNOWN_VIRAL_SCORE
         )
     }
 
-    private fun parseTikTok(url: String): ViralVideo {
+    private suspend fun parseTikTok(url: String): ViralVideo {
         var title = "Video viral de TikTok"
         var author = "Creador TikTok"
         var handle = "@tiktok"
         var thumb = ""
         var directPlay: String? = null
-        var views = 250_000L
-        var likes = 32_000L
-        var comments = 1_400L
-        var duration = 30
+        var views = 0L
+        var likes = 0L
+        var comments = 0L
+        var duration = 0
         var videoId = Regex("""/video/(\d+)""").find(url)?.groupValues?.getOrNull(1)
             ?: url.hashCode().toUInt().toString()
 
-        runCatching {
-            val encoded = URLEncoder.encode(url, "UTF-8")
-            val req = Request.Builder()
-                .url("https://www.tikwm.com/api/?url=$encoded")
-                .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val root = JSONObject(resp.body?.string().orEmpty())
-                    val data = root.optJSONObject("data")
-                    if (data != null) {
-                        videoId = data.optString("id", videoId)
-                        title = data.optString("title", title).ifBlank { title }
-                        thumb = data.optString("cover", thumb)
-                        directPlay = data.optString("play").takeIf { it.startsWith("http") }
-                        views = data.optLong("play_count", views)
-                        likes = data.optLong("digg_count", likes)
-                        comments = data.optLong("comment_count", comments)
-                        duration = data.optInt("duration", duration)
-                        val authorObj = data.optJSONObject("author")
-                        if (authorObj != null) {
-                            author = authorObj.optString("nickname", author)
-                            handle = "@${authorObj.optString("unique_id", "tiktok")}"
-                        }
-                    }
+        val request = Request.Builder()
+            .url("https://www.tikwm.com/api/?url=${URLEncoder.encode(url, "UTF-8")}")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36")
+            .build()
+        TikWmGate.awaitTurn()
+        client.fetchText(request)?.let { raw ->
+            runCatching {
+                val data = JSONObject(raw).optJSONObject("data") ?: return@runCatching
+                videoId = data.optString("id", videoId)
+                title = data.optString("title", title).ifBlank { title }
+                thumb = data.optString("cover", thumb)
+                directPlay = data.optString("play").takeIf { it.startsWith("http") }
+                    ?.replaceFirst("http://", "https://")
+                views = data.optLong("play_count", views)
+                likes = data.optLong("digg_count", likes)
+                comments = data.optLong("comment_count", comments)
+                duration = data.optInt("duration", duration)
+                data.optJSONObject("author")?.let {
+                    author = it.optString("nickname", author)
+                    handle = "@${it.optString("unique_id", "tiktok")}"
                 }
             }
         }
@@ -168,11 +157,11 @@ class DirectUrlParser(private val client: OkHttpClient) {
             publishedLabel = "Enlace directo",
             tags = Formatters.extractHashtags(title, maxCount = 8) + listOf("TikTok"),
             isVertical = true,
-            viralScore = 92
+            viralScore = Formatters.computeViralScore(views, likes, comments)
         )
     }
 
-    private fun parseInstagram(url: String): ViralVideo {
+    private suspend fun parseInstagram(url: String): ViralVideo {
         val code = Regex("""instagram\.com/(?:reel|reels|p|tv)/([A-Za-z0-9_-]+)""")
             .find(url)?.groupValues?.getOrNull(1)
         val embed = if (code != null) {
@@ -184,48 +173,31 @@ class DirectUrlParser(private val client: OkHttpClient) {
         var author = "Instagram Reels"
         var handle = "@instagram"
         var thumb = ""
-        var views = 180_000L
-        var likes = 21_000L
-        var comments = 850L
+        var views = 0L
+        var likes = 0L
+        var comments = 0L
         var extractedTags: List<String> = emptyList()
 
-        runCatching {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "curl/8.4.0")
-                .header("Accept-Language", "es-ES,es;q=0.9")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use
-                val html = resp.body?.string().orEmpty()
-                val rawDesc = Regex("""property="og:description"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
-                    ?.replace("&amp;", "&")?.replace("&quot;", "\"")?.replace("&#039;", "'")
-                val rawImg = Regex("""property="og:image"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
-                    ?.replace("&amp;", "&")
-                if (!rawImg.isNullOrBlank()) thumb = rawImg
-                if (!rawDesc.isNullOrBlank()) {
-                    Regex("""-\s+([A-Za-z0-9._]+)\s+on\s+""").find(rawDesc)?.groupValues?.get(1)?.let {
-                        author = it
-                        handle = "@$it"
-                    }
-                    val caption = Regex(""":\s*"(.*)"\s*\.?\s*$""").find(rawDesc)?.groupValues?.get(1)
-                        ?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
-                    if (caption.isNotBlank()) {
-                        title = caption.take(125)
-                        extractedTags = Formatters.extractHashtags(caption, maxCount = 8)
-                    }
-                    val parsedLikes = Formatters.parseSpanishViewCount(
-                        Regex("""([\d.,]+\s*[KMBkmb]?)\s+likes?""", RegexOption.IGNORE_CASE).find(rawDesc)?.groupValues?.get(1)
-                    )
-                    val parsedComments = Formatters.parseSpanishViewCount(
-                        Regex("""([\d.,]+\s*[KMBkmb]?)\s+comments?""", RegexOption.IGNORE_CASE).find(rawDesc)?.groupValues?.get(1)
-                    )
-                    if (parsedLikes > 0) {
-                        likes = parsedLikes
-                        views = (likes * 10.5).toLong()
-                    }
-                    if (parsedComments > 0) comments = parsedComments
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "curl/8.4.0")
+            .header("Accept-Language", "es-ES,es;q=0.9")
+            .build()
+        client.fetchText(request)?.let { html ->
+            metaContent(html, "og:image")?.let { thumb = it }
+            metaContent(html, "og:description")?.let { rawDesc ->
+                InstagramCaption.handleOf(rawDesc)?.let {
+                    author = it
+                    handle = "@$it"
                 }
+                val caption = InstagramCaption.captionOf(rawDesc)
+                if (caption.isNotBlank()) {
+                    title = caption.take(125)
+                    extractedTags = Formatters.extractHashtags(caption, maxCount = 8)
+                }
+                likes = Formatters.parseSpanishViewCount(likesRegex.find(rawDesc)?.groupValues?.get(1))
+                comments = Formatters.parseSpanishViewCount(commentsRegex.find(rawDesc)?.groupValues?.get(1))
+                views = likes * 11L
             }
         }
 
@@ -236,7 +208,7 @@ class DirectUrlParser(private val client: OkHttpClient) {
             creatorName = author,
             creatorHandle = handle,
             platform = Platform.INSTAGRAM,
-            category = Formatters.classifyCategory(title, author, extractedTags, durationSeconds = 30, platform = Platform.INSTAGRAM),
+            category = Formatters.classifyCategory(title, author, extractedTags, platform = Platform.INSTAGRAM),
             region = HispanicRegion.ALL_HISPANIC,
             thumbnailUrl = thumb,
             videoUrl = url,
@@ -245,7 +217,7 @@ class DirectUrlParser(private val client: OkHttpClient) {
             views = views,
             likes = likes,
             comments = comments,
-            durationSeconds = 32,
+            viewsEstimated = true,
             publishedLabel = "Enlace directo",
             tags = extractedTags + listOf("Instagram", "Reels"),
             isVertical = true,
@@ -253,47 +225,37 @@ class DirectUrlParser(private val client: OkHttpClient) {
         )
     }
 
-    private fun parseFacebook(url: String): ViralVideo {
+    private suspend fun parseFacebook(url: String): ViralVideo {
         val encoded = URLEncoder.encode(url, "UTF-8")
         val embed = "https://www.facebook.com/plugins/video.php?href=$encoded&show_text=false&autoplay=true&t=0"
         var title = "Video viral de Facebook"
         var thumb = ""
         var directMp4: String? = null
-        var views = 210_000L
-        var likes = 18_500L
-        var comments = 1_120L
+        var views = 0L
+        var likes = 0L
+        var comments = 0L
         var extractedTags: List<String> = emptyList()
 
-        runCatching {
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-                .header("Accept", "text/html,application/xhtml+xml,*/*")
-                .header("Accept-Language", "es-ES,es;q=0.9")
-                .header("Sec-Fetch-Mode", "navigate")
-                .header("Sec-Fetch-Site", "none")
-                .header("Sec-Fetch-Dest", "document")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use
-                val html = resp.body?.string().orEmpty()
-                val hd = Regex(""""playable_url_quality_hd":"(https?:\\?/\\?/[^"]+)"""").find(html)?.groupValues?.get(1)
-                val sd = Regex(""""playable_url":"(https?:\\?/\\?/[^"]+)"""").find(html)?.groupValues?.get(1)
-                directMp4 = (hd ?: sd)?.replace("\\/", "/")?.replace("\\u0025", "%")?.replace("\\u0026", "&")?.replace("&amp;", "&")
-                    ?.takeIf { it.startsWith("https://") }
-                val ogTitle = Regex("""property="og:title"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
-                    ?.replace("&amp;", "&")?.replace("&quot;", "\"")?.replace("&#039;", "'")
-                if (!ogTitle.isNullOrBlank()) {
-                    title = ogTitle.take(125)
-                    extractedTags = Formatters.extractHashtags(ogTitle, maxCount = 8)
-                }
-                val ogImg = Regex("""property="og:image"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
-                    ?.replace("&amp;", "&")
-                if (!ogImg.isNullOrBlank()) thumb = ogImg
-                Regex(""""(?:play_count|video_view_count)":(\d+)""").find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { views = it }
-                Regex(""""reaction_count":(?:\{"count":)?(\d+)""").find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { likes = it }
-                Regex(""""(?:comment_count|total_comment_count)":(?:\{"count":)?(\d+)""").find(html)?.groupValues?.get(1)?.toLongOrNull()?.let { comments = it }
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            .header("Accept", "text/html,application/xhtml+xml,*/*")
+            .header("Accept-Language", "es-ES,es;q=0.9")
+            .header("Sec-Fetch-Mode", "navigate")
+            .header("Sec-Fetch-Site", "none")
+            .header("Sec-Fetch-Dest", "document")
+            .build()
+        client.fetchText(request)?.let { html ->
+            fun number(pattern: String): Long? = Regex(pattern).find(html)?.groupValues?.get(1)?.toLongOrNull()
+            directMp4 = PlaybackResolver.extractFacebookMp4(html)
+            metaContent(html, "og:title")?.let {
+                title = it.take(125)
+                extractedTags = Formatters.extractHashtags(it, maxCount = 8)
             }
+            metaContent(html, "og:image")?.let { thumb = it }
+            views = number(""""(?:play_count|video_view_count)":(\d+)""") ?: 0L
+            likes = number(""""reaction_count":(?:\{"count":)?(\d+)""") ?: 0L
+            comments = number(""""(?:comment_count|total_comment_count)":(?:\{"count":)?(\d+)""") ?: 0L
         }
 
         val fbVidId = Regex("""/videos/(?:[^/"\s]+/)?(\d{10,20})""").find(url)?.groupValues?.get(1)
@@ -305,7 +267,7 @@ class DirectUrlParser(private val client: OkHttpClient) {
             creatorName = "Facebook Watch",
             creatorHandle = "@facebook",
             platform = Platform.FACEBOOK,
-            category = Formatters.classifyCategory(title, tags = extractedTags, durationSeconds = 60, platform = Platform.FACEBOOK),
+            category = Formatters.classifyCategory(title, tags = extractedTags, platform = Platform.FACEBOOK),
             region = HispanicRegion.ALL_HISPANIC,
             thumbnailUrl = thumb,
             videoUrl = url,
@@ -315,11 +277,20 @@ class DirectUrlParser(private val client: OkHttpClient) {
             views = views,
             likes = likes,
             comments = comments,
-            durationSeconds = 60,
             publishedLabel = "Enlace directo",
             tags = extractedTags + listOf("Facebook", "Facebook Watch"),
             isVertical = url.contains("/reel/", ignoreCase = true),
             viralScore = Formatters.computeViralScore(views, likes, comments)
         )
+    }
+
+    private fun metaContent(html: String, property: String): String? =
+        Regex("""property="${Regex.escape(property)}"\s+content="([^"]+)"""").find(html)?.groupValues?.get(1)
+            ?.let(Formatters::decodeHtmlEntities)
+            ?.takeIf { it.isNotBlank() }
+
+    private companion object {
+        val likesRegex = Regex("""([\d.,]+\s*[KMB]?)\s+likes?""", RegexOption.IGNORE_CASE)
+        val commentsRegex = Regex("""([\d.,]+\s*[KMB]?)\s+comments?""", RegexOption.IGNORE_CASE)
     }
 }

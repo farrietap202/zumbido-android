@@ -2,13 +2,16 @@ package com.zumbido.app.data
 
 import com.zumbido.app.model.DurationFilter
 import com.zumbido.app.model.HashtagTrend
+import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.Platform
 import com.zumbido.app.model.SearchMode
 import com.zumbido.app.model.SearchSuggestion
 import com.zumbido.app.model.SortMode
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.util.ContentFilter
 import com.zumbido.app.util.Formatters
+import com.zumbido.app.util.PublishedTime
 import kotlin.math.abs
 
 /**
@@ -92,9 +95,16 @@ object SearchEngine {
         durationFilter: DurationFilter = DurationFilter.ANY,
         sortMode: SortMode = SortMode.MOST_VIRAL,
         shuffleSeed: Long = 0L,
-        remoteMatchedIds: Set<String> = emptySet()
+        remoteMatchedIds: Set<String> = emptySet(),
+        /** Only the first [shuffleCount] videos are shuffled; later ones were loaded afterwards and stay at the end. */
+        shuffleCount: Int = Int.MAX_VALUE,
+        hiddenHashtags: Set<String> = emptySet(),
+        /** This country's videos go first, each group keeping the requested order. */
+        preferredRegion: HispanicRegion = HispanicRegion.ALL_HISPANIC
     ): List<ViralVideo> {
-        val baseFiltered = videos.asSequence()
+        val source = if (sortMode == SortMode.RANDOM) stableShuffle(videos, shuffleSeed, shuffleCount) else videos
+        val baseFiltered = source.asSequence()
+            .filterNot { video -> ContentFilter.hasHiddenHashtag(video, hiddenHashtags) }
             .filter { video -> platform == null || video.platform == platform }
             .filter { video ->
                 when (category) {
@@ -139,18 +149,34 @@ object SearchEngine {
             return matched
         }
 
-        return when (sortMode) {
-            SortMode.RANDOM -> {
-                if (shuffleSeed == 0L) matched.shuffled()
-                else matched.shuffled(java.util.Random(shuffleSeed))
-            }
+        val sorted = when (sortMode) {
+            SortMode.RANDOM -> matched
             SortMode.MOST_VIRAL -> matched.sortedWith(
                 compareByDescending<ViralVideo> { it.viralScore }.thenByDescending { it.views }
             )
             SortMode.MOST_LIKED -> matched.sortedByDescending { it.likes }
             SortMode.MOST_COMMENTED -> matched.sortedByDescending { it.comments }
-            SortMode.RECENT -> matched
+            SortMode.RECENT -> {
+                val now = System.currentTimeMillis()
+                matched.map { it to PublishedTime.of(it, now) }.sortedByDescending { it.second }.map { it.first }
+            }
         }
+        return if (normalizedQuery.isBlank()) preferRegion(sorted, preferredRegion) else sorted
+    }
+
+    fun preferRegion(videos: List<ViralVideo>, region: HispanicRegion): List<ViralVideo> {
+        if (region == HispanicRegion.ALL_HISPANIC) return videos
+        val (own, others) = videos.partition { it.region == region }
+        return own + others
+    }
+
+    /**
+     * Shuffles the first [count] videos and leaves the rest untouched, so loading another page
+     * appends to the list instead of reordering what the user is already looking at.
+     */
+    fun stableShuffle(videos: List<ViralVideo>, seed: Long, count: Int): List<ViralVideo> {
+        val head = count.coerceIn(0, videos.size)
+        return videos.subList(0, head).shuffled(java.util.Random(seed)) + videos.subList(head, videos.size)
     }
 
     private fun scoreHashtag(video: ViralVideo, fullQuery: String, tokens: List<String>): Int {

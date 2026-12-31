@@ -9,6 +9,8 @@ import com.zumbido.app.data.network.PlaybackResolver
 import com.zumbido.app.data.network.RemoteFeedSource
 import com.zumbido.app.data.network.TikTokLiveSource
 import com.zumbido.app.data.network.YouTubeLiveSource
+import com.zumbido.app.data.network.roundRobin
+import com.zumbido.app.data.network.runCatchingCancellable
 import com.zumbido.app.model.HispanicRegion
 import com.zumbido.app.model.Platform
 import com.zumbido.app.model.SearchMode
@@ -16,18 +18,20 @@ import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.util.ContentFilter
 import com.zumbido.app.util.Formatters
+import com.zumbido.app.util.MediaExpiry
+import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
-import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Trend, Humor, Comedia & Viral Entertainment Multi-Platform Repository:
- * - Strictly filters out Music Videos and Sports from Home & Zapping feeds
- * - Unlimited pagination across TikTok, Instagram, Facebook, and YouTube
- * - Real YouTube continuation-token search pagination
- * - Universal MP4 downloader & on-demand PlaybackResolver
+ * Humor, comedy & trends repository across TikTok, Instagram, Facebook and YouTube.
+ * All ranking, filtering and parsing happens off the main thread.
  */
 class ViralRepository(
     context: Context,
@@ -45,7 +49,6 @@ class ViralRepository(
 
     private val ytSearchContinuations = ConcurrentHashMap<String, String>()
 
-    // 100% focused on Trends, Humor, Comedia, Memes, Fails, Bromas, Sketches & Curiosidades (ZERO music/sports!)
     private val ytEndlessTopics = listOf(
         "humor latino memes graciosos viral español",
         "comedia sketches chistes risa español",
@@ -58,116 +61,72 @@ class ViralRepository(
         "storytime chisme anecdotas graciosas español",
         "reacciones graciosas virales stream español",
         "parodias imitaciones comedia español",
-        "shorts virales comedia mexico españa argentina",
+        "shorts virales comedia español",
         "recetas faciles rapidas comida callejera viral",
         "gaming español momentos graciosos fails clips",
         "podcasts comedia entrevistas graciosas español",
         "trucos celular tecnologia hacks virales español",
-        "cosas de papas mamas latinas humor comedia",
+        "cosas de papas mamas latinas humor español",
         "experimentos locos curiosidades virales español"
     )
 
-    suspend fun loadInitialInstantFeed(): List<ViralVideo> {
+    suspend fun loadInitialInstantFeed(): List<ViralVideo> = withContext(Dispatchers.Default) {
         val bundled = remoteFeedSource.loadBundledFallbackFeed()
         val cached = settingsRepository.loadFeedCache()
-            .filterNot { it.id.startsWith("tt_yt_") || it.id.startsWith("ig_yt_") || it.id.startsWith("fb_yt_") }
-            .filterNot { it.embedUrl?.contains("/embed/v2/=es") == true }
+            .filterNot { MediaExpiry.isExpired(it.thumbnailUrl) }
             .map { remoteFeedSource.sanitizeVideo(it) }
             .filter { ContentFilter.isAllowedInMainFeed(it) }
 
-        val mergedPool = (cached + bundled + CuratedHispanicSeed.initialCatalog)
-            .filter { ContentFilter.isAllowedInMainFeed(it) }
-            .distinctBy { it.id }
-
-        return interleaveLists(
-            listOf(
-                mergedPool.filter { it.platform == Platform.TIKTOK },
-                mergedPool.filter { it.platform == Platform.INSTAGRAM },
-                mergedPool.filter { it.platform == Platform.FACEBOOK },
-                mergedPool.filter { it.platform == Platform.YOUTUBE }
-            )
-        ).ifEmpty { CuratedHispanicSeed.initialCatalog }
-    }
-
-    suspend fun fetchLiveViralFeed(region: HispanicRegion): List<ViralVideo> = coroutineScope {
-        val remoteCdnDeferred = async {
-            withTimeoutOrNull(8_000L) { remoteFeedSource.fetchRemoteGitHubFeed() }.orEmpty()
-        }
-        val bundledDeferred = async {
-            remoteFeedSource.loadBundledFallbackFeed()
-        }
-        val ytHumorDeferred = async {
-            withTimeoutOrNull(10_000L) {
-                youtubeSource.searchSpanishVideos(
-                    query = "humor latino comedia memes graciosos viral español",
-                    region = region,
-                    targetPlatform = Platform.YOUTUBE,
-                    maxItems = 26
-                )
-            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
-        }
-        val ytComedyDeferred = async {
-            withTimeoutOrNull(10_000L) {
-                youtubeSource.searchSpanishVideos(
-                    query = "sketches comedia stand up fails bromas risa español",
-                    region = region,
-                    targetPlatform = Platform.YOUTUBE,
-                    maxItems = 24
-                )
-            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
-        }
-        val ytTrendsDeferred = async {
-            withTimeoutOrNull(10_000L) {
-                youtubeSource.searchSpanishVideos(
-                    query = "trends virales curiosidades retos shorts graciosos español",
-                    region = region,
-                    targetPlatform = Platform.YOUTUBE,
-                    maxItems = 24
-                )
-            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
-        }
-        val tikTokLiveDeferred = async {
-            withTimeoutOrNull(14_000L) {
-                tikTokSource.fetchTrending(region, pageOffset = 0, count = 48)
-            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
-        }
-        val instagramLiveDeferred = async {
-            withTimeoutOrNull(12_000L) {
-                instagramSource.fetchLiveReels(region, pageOffset = 0, maxTotal = 28)
-            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
-        }
-        val facebookLiveDeferred = async {
-            withTimeoutOrNull(13_000L) {
-                facebookSource.fetchLiveVideos(region, pageOffset = 0, maxTotal = 56)
-            }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
-        }
-
-        val remoteCdn = remoteCdnDeferred.await()
-        val bundled = bundledDeferred.await()
-        val cdnPool = (remoteCdn + bundled)
-            .filter { ContentFilter.isAllowedInMainFeed(it) }
-            .distinctBy { it.id }
-
-        val ytItems = (
-            ytHumorDeferred.await() +
-                ytComedyDeferred.await() +
-                ytTrendsDeferred.await() +
-                cdnPool.filter { it.platform == Platform.YOUTUBE }
-            ).distinctBy { it.id }
+        val pool = (cached + bundled).distinctBy { it.id }
+        Platform.entries.map { p -> pool.filter { it.platform == p } }
+            .roundRobin()
             .ifEmpty { CuratedHispanicSeed.initialCatalog }
-
-        val ttItems = (tikTokLiveDeferred.await() + cdnPool.filter { it.platform == Platform.TIKTOK })
-            .distinctBy { it.id }
-        val igItems = (instagramLiveDeferred.await() + cdnPool.filter { it.platform == Platform.INSTAGRAM })
-            .distinctBy { it.id }
-        val fbItems = (facebookLiveDeferred.await() + cdnPool.filter { it.platform == Platform.FACEBOOK })
-            .distinctBy { it.id }
-
-        val interleaved = interleaveLists(listOf(ttItems, igItems, fbItems, ytItems))
-        val finalFeed = interleaved.distinctBy { it.id }.ifEmpty { CuratedHispanicSeed.initialCatalog }
-        settingsRepository.saveFeedCache(finalFeed)
-        finalFeed
     }
+
+    /**
+     * First load: the shared feed plus each network queried live. Returns only what was actually
+     * fetched now; empty means that nothing could be reached.
+     */
+    suspend fun fetchLiveViralFeed(region: HispanicRegion): List<ViralVideo> = withContext(Dispatchers.Default) {
+        coroutineScope {
+            val cdn = async { orEmptyAfter(9_000L) { remoteFeedSource.fetchRemoteGitHubFeed() } }
+            val youtube = listOf(
+                "humor comedia memes graciosos viral español",
+                "sketches comedia stand up fails bromas risa español",
+                "trends virales curiosidades retos shorts graciosos español"
+            ).map { query -> async { searchYouTubeFor(query, region, maxItems = 26) } }
+            val tikTok = async { orEmptyAfter(15_000L) { tikTokSource.fetchTrending(region, pageOffset = 0, count = 48) } }
+            val instagram = async { orEmptyAfter(12_000L) { instagramSource.fetchLiveReels(region, pageOffset = 0, maxTotal = 28) } }
+            val facebook = async { orEmptyAfter(13_000L) { facebookSource.fetchLiveVideos(region, pageOffset = 0, maxTotal = 56) } }
+
+            val pool = (tikTok.await() + instagram.await() + facebook.await() + youtube.awaitAll().flatten() + cdn.await())
+                .filter { ContentFilter.isAllowedInMainFeed(it) }
+                .distinctBy { it.id }
+            val feed = Platform.entries.map { p -> pool.filter { it.platform == p } }.roundRobin()
+            settingsRepository.saveFeedCache(feed)
+            feed
+        }
+    }
+
+    /** YouTube has no regional trending feed, so the country goes in the query itself. */
+    private suspend fun searchYouTubeFor(
+        query: String,
+        region: HispanicRegion,
+        maxItems: Int,
+        forcedCategory: VideoCategory? = null
+    ): List<ViralVideo> = orEmptyAfter(10_000L) {
+        youtubeSource.searchSpanishVideos(
+            query = query.replace("español", region.searchHint),
+            region = region,
+            forcedCategory = forcedCategory,
+            maxItems = maxItems,
+            contentRegion = region
+        )
+    }
+
+    /** One slow or broken network must never take the other three down. */
+    private suspend fun orEmptyAfter(timeoutMs: Long, load: suspend () -> List<ViralVideo>): List<ViralVideo> =
+        withTimeoutOrNull(timeoutMs) { runCatchingCancellable { load() }.getOrDefault(emptyList()) }.orEmpty()
 
     suspend fun loadMoreViralVideos(
         page: Int,
@@ -175,7 +134,7 @@ class ViralRepository(
         selectedPlatform: Platform?,
         selectedCategory: VideoCategory = VideoCategory.ALL,
         existingIds: Set<String>
-    ): List<ViralVideo> = coroutineScope {
+    ): List<ViralVideo> = withContext(Dispatchers.Default) { coroutineScope {
         val categoryQuery = when (selectedCategory) {
             VideoCategory.ALL -> null
             VideoCategory.HUMOR -> "humor latino memes chistes risa español"
@@ -200,44 +159,44 @@ class ViralRepository(
                         0 -> ""
                         1 -> " nuevo viral"
                         2 -> " mejores momentos"
-                        3 -> " tendencia 2026"
+                        3 -> " tendencia ${currentYear()}"
                         else -> " recopilacion graciosos"
                     }
                     val forcedCat = selectedCategory.takeIf { it != VideoCategory.ALL && it.visibleInUi }
-                    val a = withTimeoutOrNull(9_000L) {
-                        youtubeSource.searchSpanishVideos("$t1$variation", region, Platform.YOUTUBE, forcedCategory = forcedCat, maxItems = 28)
-                    }.orEmpty()
-                    val b = withTimeoutOrNull(9_000L) {
-                        youtubeSource.searchSpanishVideos(
+                    // First query about the user's country, second one generic for variety
+                    val local = async { searchYouTubeFor("$t1$variation", region, maxItems = 28, forcedCategory = forcedCat) }
+                    val generic = async {
+                        searchYouTubeFor(
                             if (categoryQuery != null) "$categoryQuery shorts$variation" else "$t2$variation",
-                            region,
-                            Platform.YOUTUBE,
-                            forcedCategory = forcedCat,
-                            maxItems = 26
+                            HispanicRegion.ALL_HISPANIC,
+                            maxItems = 26,
+                            forcedCategory = forcedCat
                         )
-                    }.orEmpty()
+                    }
+                    val a = local.await()
+                    val b = generic.await()
                     (a + b).filter { ContentFilter.isAllowedInMainFeed(it) }.distinctBy { it.id }
                 })
             }
             if (selectedPlatform == null || selectedPlatform == Platform.TIKTOK) {
                 add(async {
-                    withTimeoutOrNull(13_000L) {
+                    orEmptyAfter(15_000L) {
                         tikTokSource.fetchTrending(region, pageOffset = page, count = 36)
-                    }.orEmpty().filter { ContentFilter.isAllowedInMainFeed(it) }
+                    }.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
             if (selectedPlatform == null || selectedPlatform == Platform.INSTAGRAM) {
                 add(async {
                     val list = if (categoryQuery != null) {
-                        withTimeoutOrNull(11_000L) {
-                            instagramSource.searchLiveReels(categoryQuery, region, maxTotal = 18)
-                        }.orEmpty() + withTimeoutOrNull(10_000L) {
+                        orEmptyAfter(11_000L) {
+                            instagramSource.searchLiveReels(categoryQuery, maxTotal = 18)
+                        } + orEmptyAfter(10_000L) {
                             instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 18)
-                        }.orEmpty()
+                        }
                     } else {
-                        withTimeoutOrNull(12_000L) {
+                        orEmptyAfter(12_000L) {
                             instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 24)
-                        }.orEmpty()
+                        }
                     }
                     list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
@@ -245,24 +204,23 @@ class ViralRepository(
             if (selectedPlatform == null || selectedPlatform == Platform.FACEBOOK) {
                 add(async {
                     val list = if (categoryQuery != null) {
-                        withTimeoutOrNull(12_000L) {
-                            facebookSource.searchLiveVideos(categoryQuery, maxTotal = 42)
-                        }.orEmpty()
+                        orEmptyAfter(12_000L) {
+                            facebookSource.searchLiveVideos(categoryQuery, region, maxTotal = 42)
+                        }
                     } else {
-                        withTimeoutOrNull(12_000L) {
+                        orEmptyAfter(12_000L) {
                             facebookSource.fetchLiveVideos(region, pageOffset = page, maxTotal = 48)
-                        }.orEmpty()
+                        }
                     }
                     list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
         }
 
-        val batches = jobs.map { it.await() }
-        interleaveLists(batches)
+        jobs.awaitAll().roundRobin()
             .filterNot { existingIds.contains(it.id) }
             .distinctBy { it.id }
-    }
+    } }
 
     suspend fun searchLiveAcrossPlatforms(
         query: String,
@@ -270,7 +228,7 @@ class ViralRepository(
         platformFilter: Platform?,
         searchMode: SearchMode = SearchMode.ALL,
         page: Int = 0
-    ): List<ViralVideo> = coroutineScope {
+    ): List<ViralVideo> = withContext(Dispatchers.Default) { coroutineScope {
         val trimmed = query.trim()
         if (trimmed.length < 2) return@coroutineScope emptyList()
 
@@ -295,7 +253,7 @@ class ViralRepository(
                             if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
                                 youtubeSource.searchByHashtagPaged(cleanTagSlug, region, maxItems = 30)
                             } else {
-                                youtubeSource.searchSpanishVideosPaged("$trimmed español", region, Platform.YOUTUBE, maxItems = 30)
+                                youtubeSource.searchSpanishVideosPaged("$trimmed español", region, maxItems = 30)
                             }
                         }
                         p1?.continuationToken?.let { ytSearchContinuations[tokenKey] = it }
@@ -304,15 +262,15 @@ class ViralRepository(
                         } else {
                             "$trimmed humor viral shorts español"
                         }
-                        val p2 = withTimeoutOrNull(8_500L) {
-                            youtubeSource.searchSpanishVideos(extraQuery, region, Platform.YOUTUBE, maxItems = 22)
-                        }.orEmpty()
+                        val p2 = orEmptyAfter(8_500L) {
+                            youtubeSource.searchSpanishVideos(extraQuery, region, maxItems = 22)
+                        }
                         ((p1?.videos.orEmpty()) + p2).distinctBy { it.id }
                     } else {
                         val savedToken = ytSearchContinuations[tokenKey]
                         if (savedToken != null) {
                             val next = withTimeoutOrNull(8_500L) {
-                                youtubeSource.continueSpanishSearch(savedToken, region, Platform.YOUTUBE, maxItems = 30)
+                                youtubeSource.continueSpanishSearch(savedToken, region, maxItems = 30)
                             }
                             if (next?.continuationToken != null) {
                                 ytSearchContinuations[tokenKey] = next.continuationToken
@@ -326,14 +284,14 @@ class ViralRepository(
                                 2 -> "comedia viral español"
                                 3 -> "shorts reels español"
                                 4 -> "latino tendencia"
-                                else -> "nuevo viral 2026 español"
+                                else -> "nuevo viral ${currentYear()} español"
                             }
                             val q = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
                                 "#$cleanTagSlug $extraTag"
                             } else "$trimmed $extraTag"
-                            withTimeoutOrNull(8_500L) {
-                                youtubeSource.searchSpanishVideos(q, region, Platform.YOUTUBE, maxItems = 28)
-                            }.orEmpty()
+                            orEmptyAfter(8_500L) {
+                                youtubeSource.searchSpanishVideos(q, region, maxItems = 28)
+                            }
                         }
                     }
                     rawList.filter { ContentFilter.isAllowedInMainFeed(it) }
@@ -342,12 +300,11 @@ class ViralRepository(
             if (platformFilter == null || platformFilter == Platform.TIKTOK) {
                 add(async {
                     val combined = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
-                        val byTag = withTimeoutOrNull(9_500L) {
+                        val byTag = orEmptyAfter(9_500L) {
                             tikTokSource.searchByHashtag(cleanTagSlug, region, page = page, count = 20)
-                        }.orEmpty()
+                        }
                         val byFallback = if (byTag.size < 4 && page == 0) {
-                            withTimeoutOrNull(7_000L) { tikTokSource.fetchTrending(region, pageOffset = 1, count = 18) }
-                                .orEmpty()
+                            orEmptyAfter(7_000L) { tikTokSource.fetchTrending(region, pageOffset = 1, count = 18) }
                                 .filter { v ->
                                     val txt = Formatters.normalizeForSearch("${v.title} ${v.tags.joinToString(" ")}")
                                     txt.contains(cleanTagSlug)
@@ -356,17 +313,17 @@ class ViralRepository(
                         byTag + byFallback
                     } else {
                         val searchHits = if (page == 0) {
-                            withTimeoutOrNull(6_000L) { tikTokSource.search(trimmed, region, count = 18) }.orEmpty()
+                            orEmptyAfter(6_000L) { tikTokSource.search(trimmed, region, count = 18) }
                         } else emptyList()
                         val challengeHits = if (searchHits.size < 5 && primaryKeyword.length >= 3) {
-                            withTimeoutOrNull(8_500L) {
+                            orEmptyAfter(8_500L) {
                                 tikTokSource.searchByHashtag(primaryKeyword, region, page = page, count = 16)
-                            }.orEmpty()
+                            }
                         } else emptyList()
                         val regionalMore = if (searchHits.isEmpty() && challengeHits.isEmpty()) {
-                            withTimeoutOrNull(8_000L) {
+                            orEmptyAfter(8_000L) {
                                 tikTokSource.fetchTrending(region, pageOffset = page + 1, count = 20)
-                            }.orEmpty()
+                            }
                         } else emptyList()
                         searchHits + challengeHits + regionalMore
                     }
@@ -376,17 +333,17 @@ class ViralRepository(
             if (platformFilter == null || platformFilter == Platform.INSTAGRAM) {
                 add(async {
                     val list = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
-                        withTimeoutOrNull(9_500L) {
+                        orEmptyAfter(9_500L) {
                             instagramSource.searchByHashtag(cleanTagSlug, region, maxTotal = 18)
-                        }.orEmpty()
+                        }
                     } else if (page == 0) {
-                        withTimeoutOrNull(8_500L) {
-                            instagramSource.searchLiveReels(trimmed, region, maxTotal = 18)
-                        }.orEmpty()
+                        orEmptyAfter(8_500L) {
+                            instagramSource.searchLiveReels(trimmed, maxTotal = 18)
+                        }
                     } else {
-                        withTimeoutOrNull(8_000L) {
+                        orEmptyAfter(8_000L) {
                             instagramSource.fetchLiveReels(region, pageOffset = page, maxTotal = 14)
-                        }.orEmpty()
+                        }
                     }
                     list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
@@ -394,39 +351,29 @@ class ViralRepository(
             if (platformFilter == null || platformFilter == Platform.FACEBOOK) {
                 add(async {
                     val list = if (effectiveMode == SearchMode.HASHTAG && cleanTagSlug.length >= 2) {
-                        withTimeoutOrNull(9_500L) {
-                            facebookSource.searchByHashtag(cleanTagSlug, maxTotal = 36)
-                        }.orEmpty()
+                        orEmptyAfter(9_500L) {
+                            facebookSource.searchByHashtag(cleanTagSlug, region, maxTotal = 36)
+                        }
                     } else if (page == 0) {
-                        withTimeoutOrNull(8_500L) {
-                            facebookSource.searchLiveVideos(trimmed, maxTotal = 36)
-                        }.orEmpty()
+                        orEmptyAfter(8_500L) {
+                            facebookSource.searchLiveVideos(trimmed, region, maxTotal = 36)
+                        }
                     } else {
-                        withTimeoutOrNull(8_500L) {
+                        orEmptyAfter(8_500L) {
                             facebookSource.fetchLiveVideos(region, pageOffset = page, maxTotal = 28)
-                        }.orEmpty()
+                        }
                     }
                     list.filter { ContentFilter.isAllowedInMainFeed(it) }
                 })
             }
         }
 
-        val batches = jobs.map { it.await() }
-        interleaveLists(batches).distinctBy { it.id }
-    }
+        jobs.awaitAll().roundRobin().distinctBy { it.id }
+    } }
+
+    private fun currentYear(): Int = Calendar.getInstance().get(Calendar.YEAR)
 
     suspend fun resolveForPlayback(video: ViralVideo): ViralVideo {
         return playbackResolver.resolveForPlayback(video)
-    }
-
-    private fun interleaveLists(lists: List<List<ViralVideo>>): List<ViralVideo> {
-        val maxLen = lists.maxOfOrNull { it.size } ?: 0
-        val out = ArrayList<ViralVideo>(lists.sumOf { it.size })
-        for (i in 0 until maxLen) {
-            for (list in lists) {
-                if (i < list.size) out.add(list[i])
-            }
-        }
-        return out
     }
 }

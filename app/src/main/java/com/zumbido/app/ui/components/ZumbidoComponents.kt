@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.zumbido.app.R
 import com.zumbido.app.model.BadgeStyle
 import com.zumbido.app.model.Platform
+import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.ui.theme.LocalZumbidoColors
 import com.zumbido.app.ui.theme.tvFocusRing
 import com.zumbido.app.util.Formatters
@@ -436,9 +437,7 @@ fun HashtagChip(
 
 @Composable
 fun MetricsRow(
-    views: Long,
-    likes: Long,
-    comments: Long,
+    video: ViralVideo,
     compact: Boolean = false,
     tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     useColorIcons: Boolean = true,
@@ -453,21 +452,21 @@ fun MetricsRow(
     ) {
         MetricItem(
             icon = Icons.Rounded.Visibility,
-            value = Formatters.formatCompactCount(views),
+            value = Formatters.metricLabel(video.views, video.viewsEstimated),
             iconTint = if (useColorIcons) ext.accentSecondary else tint,
             textTint = tint,
             compact = compact
         )
         MetricItem(
             icon = Icons.Rounded.FavoriteBorder,
-            value = Formatters.formatCompactCount(likes),
+            value = Formatters.metricLabel(video.likes, video.engagementEstimated),
             iconTint = if (useColorIcons) ext.accentPrimary else tint,
             textTint = tint,
             compact = compact
         )
         MetricItem(
             icon = Icons.Rounded.ChatBubbleOutline,
-            value = Formatters.formatCompactCount(comments),
+            value = Formatters.metricLabel(video.comments, video.engagementEstimated),
             iconTint = if (useColorIcons && !onDark) ext.accentTertiary else tint,
             textTint = tint,
             compact = compact
@@ -575,13 +574,14 @@ fun ActionCircleButton(
     borderColor: Color? = null,
     showBadgeDot: Boolean = false,
     badgeDotColor: Color = LocalZumbidoColors.current.accentSecondary,
-    animationsEnabled: Boolean = true
+    animationsEnabled: Boolean = true,
+    modifier: Modifier = Modifier
 ) {
     val ext = LocalZumbidoColors.current
     val effectiveBorder = borderColor ?: if (containerColor == ext.subtleSurface) ext.cardBorder else Color.White.copy(alpha = 0.18f)
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .clip(CircleShape)
             .background(containerColor)

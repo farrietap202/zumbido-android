@@ -3,13 +3,14 @@ package com.zumbido.app.data.network
 import com.zumbido.app.model.Platform
 import com.zumbido.app.model.PlaybackSource
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.util.MediaExpiry
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.net.URLEncoder
 
 /**
  * On-demand real-time playback resolver executed when a user taps a video.
@@ -44,38 +45,17 @@ class PlaybackResolver(private val client: OkHttpClient) {
         }
 
         // If we already have a fresh direct stream from this session, use it right away
-        if (!video.directStreamUrl.isNullOrBlank()) {
+        if (!video.directStreamUrl.isNullOrBlank() && !MediaExpiry.isExpired(video.directStreamUrl)) {
             return video.copy(embedUrl = cleanEmbed)
         }
 
         // Fast on-demand resolution of direct MP4 via TikWM (4.5s budget)
-        val resolvedMp4 = withTimeoutOrNull(4_500L) {
-            runCatching {
-                val targetUrl = if (video.videoUrl.contains("tiktok.com")) {
-                    video.videoUrl
-                } else if (rawId != null) {
-                    "https://www.tiktok.com/@tiktok/video/$rawId"
-                } else return@runCatching null
-
-                val encoded = URLEncoder.encode(targetUrl, "UTF-8")
-                val req = Request.Builder()
-                    .url("https://www.tikwm.com/api/?url=$encoded")
-                    .header("User-Agent", mobileUa)
-                    .header("Accept", "application/json")
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching null
-                    val body = resp.body?.string().orEmpty()
-                    if (!body.trimStart().startsWith("{")) return@runCatching null
-                    val root = JSONObject(body)
-                    if (root.optInt("code", -1) != 0) return@runCatching null
-                    val data = root.optJSONObject("data") ?: return@runCatching null
-                    data.optString("hdplay").takeIf { it.startsWith("http") }
-                        ?: data.optString("play").takeIf { it.startsWith("http") }
-                        ?: data.optString("wmplay").takeIf { it.startsWith("http") }
-                }
-            }.getOrNull()
+        val targetUrl = when {
+            video.videoUrl.contains("tiktok.com") -> video.videoUrl
+            rawId != null -> "https://www.tiktok.com/@tiktok/video/$rawId"
+            else -> null
         }
+        val resolvedMp4 = targetUrl?.let { url -> withTimeoutOrNull(5_000L) { fetchTikTokMp4(url) } }
 
         return video.copy(
             directStreamUrl = resolvedMp4,
@@ -88,34 +68,22 @@ class PlaybackResolver(private val client: OkHttpClient) {
         val encodedWeb = URLEncoder.encode(video.videoUrl, "UTF-8")
         val cleanEmbed = "https://www.facebook.com/plugins/video.php?href=$encodedWeb&show_text=false&autoplay=true&t=0"
 
-        if (!video.directStreamUrl.isNullOrBlank()) {
+        if (!video.directStreamUrl.isNullOrBlank() && !MediaExpiry.isExpired(video.directStreamUrl)) {
             return video.copy(embedUrl = cleanEmbed)
         }
 
         // Fast on-demand direct MP4 extraction from the public Facebook video page
-        val freshMp4 = withTimeoutOrNull(4_500L) {
-            runCatching {
-                val req = Request.Builder()
-                    .url(video.videoUrl)
-                    .header("User-Agent", desktopUa)
-                    .header("Accept", "text/html,application/xhtml+xml,*/*")
-                    .header("Accept-Language", "es-ES,es;q=0.9")
-                    .header("Sec-Fetch-Mode", "navigate")
-                    .header("Sec-Fetch-Site", "none")
-                    .header("Sec-Fetch-Dest", "document")
-                    .build()
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@runCatching null
-                    val html = resp.body?.string().orEmpty()
-                    val hd = Regex(""""playable_url_quality_hd":"(https?:\\?/\\?/[^"]+)"""").find(html)?.groupValues?.get(1)
-                    val sd = Regex(""""playable_url":"(https?:\\?/\\?/[^"]+)"""").find(html)?.groupValues?.get(1)
-                    (hd ?: sd)?.replace("\\/", "/")
-                        ?.replace("\\u0025", "%")
-                        ?.replace("\\u0026", "&")
-                        ?.replace("&amp;", "&")
-                        ?.takeIf { it.startsWith("https://") }
-                }
-            }.getOrNull()
+        val freshMp4 = withTimeoutOrNull(5_000L) {
+            val request = Request.Builder()
+                .url(video.videoUrl)
+                .header("User-Agent", desktopUa)
+                .header("Accept", "text/html,application/xhtml+xml,*/*")
+                .header("Accept-Language", "es-ES,es;q=0.9")
+                .header("Sec-Fetch-Mode", "navigate")
+                .header("Sec-Fetch-Site", "none")
+                .header("Sec-Fetch-Dest", "document")
+                .build()
+            client.fetchText(request)?.let(::extractFacebookMp4)
         }
 
         return video.copy(
@@ -123,6 +91,22 @@ class PlaybackResolver(private val client: OkHttpClient) {
             embedUrl = cleanEmbed,
             playbackSource = if (freshMp4 != null) PlaybackSource.DIRECT_MP4 else PlaybackSource.FACEBOOK_EMBED
         )
+    }
+
+    private suspend fun fetchTikTokMp4(url: String): String? {
+        val request = Request.Builder()
+            .url("https://www.tikwm.com/api/?url=${URLEncoder.encode(url, "UTF-8")}")
+            .header("User-Agent", mobileUa)
+            .header("Accept", "application/json")
+            .build()
+        TikWmGate.awaitTurn()
+        val body = client.fetchText(request) ?: return null
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val data = root.optJSONObject("data")?.takeIf { root.optInt("code", -1) == 0 } ?: return null
+        return listOf("hdplay", "play", "wmplay")
+            .map { data.optString(it) }
+            .firstOrNull { it.startsWith("http") }
+            ?.replaceFirst("http://", "https://")
     }
 
     private fun sanitizeInstagram(video: ViralVideo): ViralVideo {
@@ -144,6 +128,17 @@ class PlaybackResolver(private val client: OkHttpClient) {
     }
 
     companion object {
+        private val facebookHdRegex = Regex(""""playable_url_quality_hd":"(https?:\\?/\\?/[^"]+)"""")
+        private val facebookSdRegex = Regex(""""playable_url":"(https?:\\?/\\?/[^"]+)"""")
+
+        fun extractFacebookMp4(html: String): String? =
+            (facebookHdRegex.find(html) ?: facebookSdRegex.find(html))?.groupValues?.get(1)
+                ?.replace("\\/", "/")
+                ?.replace("\\u0025", "%")
+                ?.replace("\\u0026", "&")
+                ?.replace("&amp;", "&")
+                ?.takeIf { it.startsWith("https://") }
+
         fun extractTikTokId(video: ViralVideo): String? {
             val fromUrl = Regex("""/video/(\d{10,22})""").find(video.videoUrl)?.groupValues?.get(1)
             if (fromUrl != null) return fromUrl

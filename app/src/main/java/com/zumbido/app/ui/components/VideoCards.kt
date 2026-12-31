@@ -201,9 +201,7 @@ fun HeroSpotlightCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 MetricsRow(
-                    views = video.views,
-                    likes = video.likes,
-                    comments = video.comments,
+                    video = video,
                     compact = true,
                     tint = Color.White.copy(alpha = 0.85f)
                 )
@@ -532,9 +530,7 @@ fun ViralVideoCard(
                 )
                 Spacer(Modifier.height(9.dp))
                 MetricsRow(
-                    views = video.views,
-                    likes = video.likes,
-                    comments = video.comments,
+                    video = video,
                     compact = compactMetrics
                 )
             }
@@ -701,9 +697,7 @@ fun CompactGridVideoCard(
                 }
                 Spacer(Modifier.height(6.dp))
                 MetricsRow(
-                    views = video.views,
-                    likes = video.likes,
-                    comments = video.comments,
+                    video = video,
                     compact = true
                 )
             }
@@ -816,9 +810,7 @@ fun TrendingRankCard(
             )
             Spacer(Modifier.height(5.dp))
             MetricsRow(
-                views = video.views,
-                likes = video.likes,
-                comments = video.comments,
+                video = video,
                 compact = true,
                 tint = Color.White.copy(alpha = 0.85f)
             )

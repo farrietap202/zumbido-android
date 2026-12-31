@@ -1,18 +1,21 @@
 package com.zumbido.app.data.network
 
 import android.content.Context
+import com.zumbido.app.BuildConfig
 import com.zumbido.app.model.Platform
 import com.zumbido.app.model.PlaybackSource
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.util.ContentFilter
 import com.zumbido.app.util.Formatters
+import com.zumbido.app.util.MediaExpiry
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.net.URLEncoder
 
 @Serializable
 private data class RemoteFeedEnvelope(
@@ -23,7 +26,7 @@ private data class RemoteFeedEnvelope(
 
 /**
  * High-availability live feed source backed by Zumbido's auto-updated public GitHub CDN
- * (refreshed every 4 hours via GitHub Actions) plus a bundled real offline asset copy.
+ * (refreshed every few hours via GitHub Actions) plus a bundled real offline asset copy.
  * Automatically sanitizes embed URLs and classifies Spanish categories so playback
  * and category filtering work reliably across all 4 platforms.
  */
@@ -37,6 +40,8 @@ class RemoteFeedSource(
         private const val BUNDLED_ASSET_NAME = "viral_feed_seed.json"
     }
 
+    private val reelCodeRegex = Regex("""/reel/([A-Za-z0-9_-]{8,15})""")
+
     private val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
@@ -44,31 +49,25 @@ class RemoteFeedSource(
 
     suspend fun loadBundledFallbackFeed(): List<ViralVideo> = withContext(Dispatchers.IO) {
         runCatching {
-            val raw = context.assets.open(BUNDLED_ASSET_NAME).bufferedReader().use { it.readText() }
-            json.decodeFromString<RemoteFeedEnvelope>(raw).videos
-                .map(::sanitizeVideo)
-                .filter { com.zumbido.app.util.ContentFilter.isAllowedInMainFeed(it) }
+            decode(context.assets.open(BUNDLED_ASSET_NAME).bufferedReader().use { it.readText() })
         }.getOrDefault(emptyList())
     }
 
-    suspend fun fetchRemoteGitHubFeed(): List<ViralVideo> = withContext(Dispatchers.IO) {
-        val raw = runCatching {
-            val req = Request.Builder()
-                .url("$REMOTE_FEED_URL?t=${System.currentTimeMillis() / 60_000L}")
-                .header("User-Agent", "Zumbido-Android/1.8")
-                .header("Cache-Control", "no-cache")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string() else null
-            }
-        }.getOrNull() ?: return@withContext emptyList()
-
-        runCatching {
-            json.decodeFromString<RemoteFeedEnvelope>(raw).videos
-                .map(::sanitizeVideo)
-                .filter { com.zumbido.app.util.ContentFilter.isAllowedInMainFeed(it) }
-        }.getOrDefault(emptyList())
+    suspend fun fetchRemoteGitHubFeed(): List<ViralVideo> {
+        val request = Request.Builder()
+            .url("$REMOTE_FEED_URL?t=${System.currentTimeMillis() / 600_000L}")
+            .header("User-Agent", "Zumbido-Android/${BuildConfig.VERSION_NAME}")
+            .build()
+        val raw = client.fetchText(request) ?: return emptyList()
+        return withContext(Dispatchers.Default) { runCatching { decode(raw) }.getOrDefault(emptyList()) }
     }
+
+    /** Videos whose signed thumbnail already expired would only show as black cards. */
+    private fun decode(raw: String): List<ViralVideo> =
+        json.decodeFromString<RemoteFeedEnvelope>(raw).videos
+            .filterNot { MediaExpiry.isExpired(it.thumbnailUrl) }
+            .map(::sanitizeVideo)
+            .filter { ContentFilter.isAllowedInMainFeed(it) }
 
     fun sanitizeVideo(v: ViralVideo): ViralVideo {
         val classified = if (v.category == VideoCategory.SHORTS_REELS || v.category == VideoCategory.ALL) {
@@ -96,7 +95,7 @@ class RemoteFeedSource(
                 )
             }
             Platform.INSTAGRAM -> {
-                val code = Regex("""/reel/([A-Za-z0-9_-]{8,15})""").find(v.videoUrl)?.groupValues?.get(1)
+                val code = reelCodeRegex.find(v.videoUrl)?.groupValues?.get(1)
                     ?: v.id.removePrefix("ig_")
                 v.copy(
                     category = classified,

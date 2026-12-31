@@ -8,13 +8,14 @@ import android.provider.Settings
 import androidx.compose.runtime.Immutable
 import androidx.core.content.FileProvider
 import com.zumbido.app.BuildConfig
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 
 @Immutable
 data class UpdateReleaseInfo(
@@ -23,7 +24,9 @@ data class UpdateReleaseInfo(
     val changelog: String,
     val apkDownloadUrl: String,
     val apkSizeBytes: Long,
-    val htmlUrl: String
+    val htmlUrl: String,
+    /** SHA-256 published by GitHub for the asset, or empty on releases that do not have it. */
+    val apkSha256: String = ""
 )
 
 sealed interface UpdateCheckStatus {
@@ -38,19 +41,43 @@ sealed interface UpdateCheckStatus {
 
 /**
  * Built-in OTA self-updater powered by GitHub Releases API.
- * Checks for newer versions, downloads the signed universal APK with live progress,
+ * Checks for newer versions, downloads the signed universal APK with live progress, verifies it,
  * and launches Android's native Package Installer via FileProvider (phones, tablets & Android TV).
  */
 class AppUpdater(
     private val context: Context,
     private val client: OkHttpClient
 ) {
+    private val updatesDir get() = File(context.cacheDir, "updates")
+
     companion object {
         private const val LATEST_RELEASE_API =
             "https://api.github.com/repos/farrietap202/zumbido-android/releases/latest"
+
+        /** Release notes are Markdown; the dialog shows plain text. */
+        internal fun plainText(markdown: String): String = markdown
+            .replace(Regex("""!?\[([^\]]*)]\([^)]*\)"""), "$1")
+            .replace(Regex("""(?m)^#{1,6}\s*"""), "")
+            .replace(Regex("""(?m)^(\s*)[-*]\s+"""), "$1• ")
+            .replace(Regex("""\*\*|__|`"""), "")
+            .trim()
+
+        internal fun isRemoteVersionNewer(local: String, remote: String): Boolean {
+            val localParts = local.split("-").first().split(".").map { it.toIntOrNull() ?: 0 }
+            val remoteParts = remote.split("-").first().split(".").map { it.toIntOrNull() ?: 0 }
+            val maxLen = maxOf(localParts.size, remoteParts.size)
+            for (i in 0 until maxLen) {
+                val l = localParts.getOrElse(i) { 0 }
+                val r = remoteParts.getOrElse(i) { 0 }
+                if (r > l) return true
+                if (r < l) return false
+            }
+            return false
+        }
     }
 
     suspend fun checkForUpdate(): UpdateCheckStatus = withContext(Dispatchers.IO) {
+        deleteInstalledUpdate()
         val req = Request.Builder()
             .url(LATEST_RELEASE_API)
             .header("Accept", "application/vnd.github+json")
@@ -77,6 +104,7 @@ class AppUpdater(
                 val assets = obj.optJSONArray("assets")
                 var apkUrl = ""
                 var apkSize = 0L
+                var apkSha256 = ""
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
                         val asset = assets.optJSONObject(i) ?: continue
@@ -84,6 +112,7 @@ class AppUpdater(
                         if (name.endsWith(".apk", ignoreCase = true)) {
                             apkUrl = asset.optString("browser_download_url")
                             apkSize = asset.optLong("size", 0L)
+                            apkSha256 = asset.optString("digest").substringAfter("sha256:", "")
                             break
                         }
                     }
@@ -96,10 +125,11 @@ class AppUpdater(
                     UpdateReleaseInfo(
                         versionName = remoteVersion,
                         title = obj.optString("name", "Zumbido v$remoteVersion"),
-                        changelog = obj.optString("body", "Mejoras de rendimiento y nuevas fuentes virales.").trim(),
+                        changelog = plainText(obj.optString("body")),
                         apkDownloadUrl = apkUrl,
                         apkSizeBytes = apkSize,
-                        htmlUrl = obj.optString("html_url", "https://github.com/farrietap202/zumbido-android/releases/latest")
+                        htmlUrl = obj.optString("html_url", "https://github.com/farrietap202/zumbido-android/releases/latest"),
+                        apkSha256 = apkSha256
                     )
                 )
             }
@@ -113,10 +143,11 @@ class AppUpdater(
         onProgress: (Float, Float, Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            // Clean previous update APKs
-            updatesDir.listFiles()?.forEach { runCatching { it.delete() } }
-            val outFile = File(updatesDir, "Zumbido-v${release.versionName}.apk")
+            val dir = updatesDir.apply { mkdirs() }
+            dir.listFiles()?.forEach { runCatching { it.delete() } }
+            val outFile = File(dir, "Zumbido-v${release.versionName}.apk")
+            val partFile = File(dir, "Zumbido-v${release.versionName}.part.apk")
+            val sha256 = MessageDigest.getInstance("SHA-256")
 
             val req = Request.Builder()
                 .url(release.apkDownloadUrl)
@@ -130,7 +161,7 @@ class AppUpdater(
                 val totalMb = total / (1024f * 1024f)
 
                 body.byteStream().use { input ->
-                    FileOutputStream(outFile).use { output ->
+                    FileOutputStream(partFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
                         var downloaded = 0L
                         var lastEmit = 0L
@@ -138,6 +169,7 @@ class AppUpdater(
                             val read = input.read(buffer)
                             if (read == -1) break
                             output.write(buffer, 0, read)
+                            sha256.update(buffer, 0, read)
                             downloaded += read
                             val now = System.currentTimeMillis()
                             if (now - lastEmit >= 120L || downloaded >= total) {
@@ -150,7 +182,27 @@ class AppUpdater(
                     }
                 }
             }
+            val actualSha256 = sha256.digest().joinToString("") { "%02x".format(it) }
+            verify(release, partFile, actualSha256)
+            check(partFile.renameTo(outFile)) { "No se pudo guardar la actualización" }
             outFile
+        }.onFailure { updatesDir.deleteRecursively() }
+    }
+
+    /** Never hand Android's installer a truncated download or something that is not Zumbido. */
+    private fun verify(release: UpdateReleaseInfo, apk: File, actualSha256: String) {
+        val sizeOk = release.apkSizeBytes <= 0L || apk.length() == release.apkSizeBytes
+        val hashOk = release.apkSha256.isBlank() || release.apkSha256.equals(actualSha256, ignoreCase = true)
+        check(sizeOk && hashOk) { "La descarga llegó incompleta. Toca Reintentar." }
+        val info = context.packageManager.getPackageArchiveInfo(apk.path, 0)
+        check(info?.packageName == context.packageName) { "El archivo descargado no es una versión válida de Zumbido." }
+    }
+
+    /** Once the update is installed its APK is only taking up space. */
+    private fun deleteInstalledUpdate() {
+        updatesDir.listFiles()?.forEach { file ->
+            val version = file.name.removePrefix("Zumbido-v").removeSuffix(".apk")
+            if (!isRemoteVersionNewer(BuildConfig.VERSION_NAME, version)) file.delete()
         }
     }
 
@@ -177,18 +229,5 @@ class AppUpdater(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-    }
-
-    internal fun isRemoteVersionNewer(local: String, remote: String): Boolean {
-        val localParts = local.split("-").first().split(".").map { it.toIntOrNull() ?: 0 }
-        val remoteParts = remote.split("-").first().split(".").map { it.toIntOrNull() ?: 0 }
-        val maxLen = maxOf(localParts.size, remoteParts.size)
-        for (i in 0 until maxLen) {
-            val l = localParts.getOrElse(i) { 0 }
-            val r = remoteParts.getOrElse(i) { 0 }
-            if (r > l) return true
-            if (r < l) return false
-        }
-        return false
     }
 }

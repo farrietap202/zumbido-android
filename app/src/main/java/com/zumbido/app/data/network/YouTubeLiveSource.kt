@@ -6,6 +6,7 @@ import com.zumbido.app.model.PlaybackSource
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.util.Formatters
+import com.zumbido.app.util.PublishedTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -14,7 +15,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.abs
 
 data class YouTubeSearchPage(
     val videos: List<ViralVideo>,
@@ -41,16 +41,6 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         })
     }
 
-    suspend fun fetchTrending(region: HispanicRegion, maxItems: Int = 22): List<ViralVideo> =
-        withContext(Dispatchers.IO) {
-            searchSpanishVideos(
-                query = "humor comedia memes trends virales shorts español",
-                region = region,
-                targetPlatform = Platform.YOUTUBE,
-                maxItems = maxItems
-            )
-        }
-
     suspend fun searchByHashtagPaged(
         rawTag: String,
         region: HispanicRegion,
@@ -61,7 +51,6 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         return searchSpanishVideosPaged(
             query = "#$slug español",
             region = region,
-            targetPlatform = Platform.YOUTUBE,
             maxItems = maxItems
         )
     }
@@ -69,23 +58,27 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
     suspend fun searchSpanishVideos(
         query: String,
         region: HispanicRegion,
-        targetPlatform: Platform = Platform.YOUTUBE,
         forcedCategory: VideoCategory? = null,
-        maxItems: Int = 28
+        maxItems: Int = 28,
+        contentRegion: HispanicRegion = HispanicRegion.ALL_HISPANIC
     ): List<ViralVideo> = searchSpanishVideosPaged(
         query = query,
         region = region,
-        targetPlatform = targetPlatform,
         forcedCategory = forcedCategory,
-        maxItems = maxItems
+        maxItems = maxItems,
+        contentRegion = contentRegion
     ).videos
 
+    /**
+     * [region] only localizes the YouTube request. [contentRegion] is the country the results are
+     * tagged with, so pass it only when [query] itself is about that country.
+     */
     suspend fun searchSpanishVideosPaged(
         query: String,
         region: HispanicRegion,
-        targetPlatform: Platform = Platform.YOUTUBE,
         forcedCategory: VideoCategory? = null,
-        maxItems: Int = 30
+        maxItems: Int = 30,
+        contentRegion: HispanicRegion = HispanicRegion.ALL_HISPANIC
     ): YouTubeSearchPage = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("context", buildContextJson(region.countryCode))
@@ -96,8 +89,7 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         YouTubeSearchPage(
             videos = extractVideosFromJson(
                 root = body,
-                targetPlatform = targetPlatform,
-                region = region,
+                region = contentRegion,
                 forcedCategory = forcedCategory,
                 maxItems = maxItems
             ),
@@ -108,8 +100,8 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
     suspend fun continueSpanishSearch(
         continuationToken: String,
         region: HispanicRegion,
-        targetPlatform: Platform = Platform.YOUTUBE,
-        maxItems: Int = 30
+        maxItems: Int = 30,
+        contentRegion: HispanicRegion = HispanicRegion.ALL_HISPANIC
     ): YouTubeSearchPage = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("context", buildContextJson(region.countryCode))
@@ -120,8 +112,7 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         YouTubeSearchPage(
             videos = extractVideosFromJson(
                 root = body,
-                targetPlatform = targetPlatform,
-                region = region,
+                region = contentRegion,
                 forcedCategory = null,
                 maxItems = maxItems
             ),
@@ -160,27 +151,21 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         return token
     }
 
-    private fun postInnerTube(url: String, payload: JSONObject): JSONObject? {
-        return runCatching {
-            val request = Request.Builder()
-                .url(url)
-                .post(payload.toString().toRequestBody(jsonMediaType))
-                .header("User-Agent", userAgent)
-                .header("Accept-Language", "es-419,es;q=0.9")
-                .header("Origin", "https://www.youtube.com")
-                .header("Referer", "https://www.youtube.com/")
-                .build()
-            client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
-                val raw = resp.body?.string() ?: return@runCatching null
-                JSONObject(raw)
-            }
-        }.getOrNull()
+    private suspend fun postInnerTube(url: String, payload: JSONObject): JSONObject? {
+        val request = Request.Builder()
+            .url(url)
+            .post(payload.toString().toRequestBody(jsonMediaType))
+            .header("User-Agent", userAgent)
+            .header("Accept-Language", "es-419,es;q=0.9")
+            .header("Origin", "https://www.youtube.com")
+            .header("Referer", "https://www.youtube.com/")
+            .build()
+        val raw = client.fetchText(request) ?: return null
+        return runCatching { JSONObject(raw) }.getOrNull()
     }
 
     private fun extractVideosFromJson(
         root: JSONObject,
-        targetPlatform: Platform,
         region: HispanicRegion,
         forcedCategory: VideoCategory? = null,
         maxItems: Int = 20
@@ -188,29 +173,29 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         val results = LinkedHashMap<String, ViralVideo>()
 
         fun walk(node: Any?) {
-            if (results.size >= maxItems) return
+            if (results.size >= MAX_SCANNED) return
             when (node) {
                 is JSONObject -> {
                     val videoRenderer = node.optJSONObject("videoRenderer")
                     if (videoRenderer != null) {
-                        parseVideoRenderer(videoRenderer, targetPlatform, region, forcedCategory)?.let { v ->
+                        parseVideoRenderer(videoRenderer, region, forcedCategory)?.let { v ->
                             results.putIfAbsent(v.id, v)
                         }
                     }
                     val reelRenderer = node.optJSONObject("reelItemRenderer")
                     if (reelRenderer != null) {
-                        parseReelRenderer(reelRenderer, targetPlatform, region, forcedCategory)?.let { v ->
+                        parseReelRenderer(reelRenderer, region, forcedCategory)?.let { v ->
                             results.putIfAbsent(v.id, v)
                         }
                     }
                     val shortsLockup = node.optJSONObject("shortsLockupViewModel")
                     if (shortsLockup != null) {
-                        parseShortsLockup(shortsLockup, targetPlatform, region, forcedCategory)?.let { v ->
+                        parseShortsLockup(shortsLockup, region, forcedCategory)?.let { v ->
                             results.putIfAbsent(v.id, v)
                         }
                     }
                     val keys = node.keys()
-                    while (keys.hasNext() && results.size < maxItems) {
+                    while (keys.hasNext() && results.size < MAX_SCANNED) {
                         val key = keys.next()
                         if (key != "videoRenderer" && key != "reelItemRenderer" && key != "shortsLockupViewModel") {
                             walk(node.opt(key))
@@ -219,7 +204,7 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
                 }
                 is JSONArray -> {
                     for (i in 0 until node.length()) {
-                        if (results.size >= maxItems) break
+                        if (results.size >= MAX_SCANNED) break
                         walk(node.opt(i))
                     }
                 }
@@ -227,12 +212,13 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         }
 
         walk(root)
-        return results.values.toList()
+        // YouTube lists dozens of Shorts before the regular videos; alternate them instead
+        val (shorts, videos) = results.values.partition { it.videoUrl.contains("/shorts/") }
+        return listOf(videos, shorts).roundRobin().take(maxItems)
     }
 
     private fun parseVideoRenderer(
         obj: JSONObject,
-        targetPlatform: Platform,
         region: HispanicRegion,
         forcedCategory: VideoCategory?
     ): ViralVideo? {
@@ -240,38 +226,38 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         val title = readText(obj.optJSONObject("title")).trim()
         if (title.isBlank()) return null
 
-        val author = readText(obj.optJSONObject("ownerText"))
-            .ifBlank { readText(obj.optJSONObject("longBylineText")) }
-            .ifBlank { readText(obj.optJSONObject("shortBylineText")) }
-            .ifBlank { "Creador Hispano" }
+        val owner = obj.optJSONObject("ownerText")
+            ?: obj.optJSONObject("longBylineText")
+            ?: obj.optJSONObject("shortBylineText")
+        val author = readText(owner).ifBlank { "YouTube" }
 
         val viewText = readText(obj.optJSONObject("viewCountText"))
             .ifBlank { readText(obj.optJSONObject("shortViewCountText")) }
-        val views = Formatters.parseSpanishViewCount(viewText).coerceAtLeast(18_500L)
+        val views = Formatters.parseSpanishViewCount(viewText)
 
         val published = readText(obj.optJSONObject("publishedTimeText")).ifBlank { "Tendencia" }
         val durationText = readText(obj.optJSONObject("lengthText"))
         val durationSec = Formatters.parseDurationText(durationText)
         val isShort = durationSec in 1..65 || title.contains("#short", true) || title.contains("#reel", true)
 
-        val (likes, comments) = deriveRealisticEngagement(videoId, views)
+        val (likes, comments) = estimateEngagement(views)
         val category = forcedCategory ?: Formatters.classifyCategory(
             title = title,
             author = author,
             durationSeconds = durationSec,
-            platform = targetPlatform
+            platform = Platform.YOUTUBE
         )
 
         val snippet = readSnippet(obj)
-        val combinedTags = (extractHashtags("$title $snippet") + listOf(targetPlatform.displayName, category.displayName, region.displayName)).distinct()
+        val combinedTags = (extractHashtags("$title $snippet") + listOf(Platform.YOUTUBE.displayName, category.displayName)).distinct()
 
         return ViralVideo(
             id = "yt_$videoId",
             title = cleanPlatformTitle(title),
             description = snippet,
             creatorName = author,
-            creatorHandle = "@${author.lowercase().replace(Regex("[^a-z0-9]"), "").take(18).ifBlank { "viral" }}",
-            platform = targetPlatform,
+            creatorHandle = readChannelHandle(owner),
+            platform = Platform.YOUTUBE,
             category = category,
             region = region,
             thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
@@ -281,9 +267,10 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
             views = views,
             likes = likes,
             comments = comments,
-            shares = (likes * 0.14).toLong(),
+            engagementEstimated = true,
             durationSeconds = durationSec,
             publishedLabel = published,
+            publishedAtMs = PublishedTime.fromRelativeLabel(published),
             tags = combinedTags,
             isVertical = isShort,
             viralScore = Formatters.computeViralScore(views, likes, comments)
@@ -292,7 +279,6 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
 
     private fun parseReelRenderer(
         obj: JSONObject,
-        targetPlatform: Platform,
         region: HispanicRegion,
         forcedCategory: VideoCategory?
     ): ViralVideo? {
@@ -300,15 +286,14 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         val title = readText(obj.optJSONObject("headline")).trim()
         if (title.isBlank()) return null
         val viewText = readText(obj.optJSONObject("viewCountText"))
-        val views = Formatters.parseSpanishViewCount(viewText).coerceAtLeast(45_000L)
-        val (likes, comments) = deriveRealisticEngagement(videoId, views)
-        val category = forcedCategory ?: Formatters.classifyCategory(title, durationSeconds = 35, platform = targetPlatform)
+        val views = Formatters.parseSpanishViewCount(viewText)
+        val (likes, comments) = estimateEngagement(views)
+        val category = forcedCategory ?: Formatters.classifyCategory(title, durationSeconds = 35, platform = Platform.YOUTUBE)
         return ViralVideo(
-            id = "${targetPlatform.shortName.lowercase()}_reel_$videoId",
+            id = "yt_$videoId",
             title = cleanPlatformTitle(title),
-            creatorName = "Creador Viral",
-            creatorHandle = "@viral_es",
-            platform = targetPlatform,
+            creatorName = "YouTube Shorts",
+            platform = Platform.YOUTUBE,
             category = category,
             region = region,
             thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
@@ -318,9 +303,9 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
             views = views,
             likes = likes,
             comments = comments,
-            durationSeconds = 38,
-            publishedLabel = "Viral hoy",
-            tags = extractHashtags(title) + listOf(targetPlatform.displayName, "Shorts"),
+            engagementEstimated = true,
+            publishedLabel = "YouTube Shorts",
+            tags = extractHashtags(title) + listOf(Platform.YOUTUBE.displayName, "Shorts"),
             isVertical = true,
             viralScore = Formatters.computeViralScore(views, likes, comments)
         )
@@ -328,7 +313,6 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
 
     private fun parseShortsLockup(
         obj: JSONObject,
-        targetPlatform: Platform,
         region: HispanicRegion,
         forcedCategory: VideoCategory?
     ): ViralVideo? {
@@ -337,16 +321,20 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         val overlay = obj.optJSONObject("overlayMetadata") ?: return null
         val title = overlay.optJSONObject("primaryText")?.optString("content").orEmpty().trim()
         if (title.isBlank()) return null
-        val viewText = overlay.optJSONObject("secondaryText")?.optString("content").orEmpty()
-        val views = Formatters.parseSpanishViewCount(viewText).coerceAtLeast(62_000L)
-        val (likes, comments) = deriveRealisticEngagement(videoId, views)
-        val category = forcedCategory ?: Formatters.classifyCategory(title, durationSeconds = 40, platform = targetPlatform)
+        // "32 K visualizaciones · hace 1 d"; the spelled-out date only comes in the accessibility text
+        val viewText = overlay.optJSONObject("secondRow")
+            ?.optJSONArray("metadataParts")?.optJSONObject(0)
+            ?.optJSONObject("text")?.optString("content")
+            ?: overlay.optJSONObject("secondaryText")?.optString("content").orEmpty()
+        val published = publishedRegex.findAll(obj.optString("accessibilityText")).lastOrNull()?.value.orEmpty()
+        val views = Formatters.parseSpanishViewCount(viewText)
+        val (likes, comments) = estimateEngagement(views)
+        val category = forcedCategory ?: Formatters.classifyCategory(title, durationSeconds = 40, platform = Platform.YOUTUBE)
         return ViralVideo(
-            id = "${targetPlatform.shortName.lowercase()}_sh_$videoId",
+            id = "yt_$videoId",
             title = cleanPlatformTitle(title),
-            creatorName = "Tendencia Hispana",
-            creatorHandle = "@shorts_es",
-            platform = targetPlatform,
+            creatorName = "YouTube Shorts",
+            platform = Platform.YOUTUBE,
             category = category,
             region = region,
             thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
@@ -356,9 +344,10 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
             views = views,
             likes = likes,
             comments = comments,
-            durationSeconds = 42,
-            publishedLabel = "Viral ahora",
-            tags = extractHashtags(title) + listOf(targetPlatform.displayName, "Viral"),
+            engagementEstimated = true,
+            publishedLabel = published.ifBlank { "YouTube Shorts" },
+            publishedAtMs = PublishedTime.fromRelativeLabel(published),
+            tags = extractHashtags(title) + listOf(Platform.YOUTUBE.displayName, "Viral"),
             isVertical = true,
             viralScore = Formatters.computeViralScore(views, likes, comments)
         )
@@ -390,17 +379,24 @@ class YouTubeLiveSource(private val client: OkHttpClient) {
         return title.replace(Regex("\\s+"), " ").trim()
     }
 
+    private fun readChannelHandle(owner: JSONObject?): String =
+        owner?.optJSONArray("runs")?.optJSONObject(0)
+            ?.optJSONObject("navigationEndpoint")
+            ?.optJSONObject("browseEndpoint")
+            ?.optString("canonicalBaseUrl")
+            ?.removePrefix("/")
+            ?.takeIf { it.startsWith("@") }
+            .orEmpty()
+
     /**
-     * InnerTube search/trending list cards return live view counts but omit likes/comments
-     * until a separate /next call. We deterministically estimate realistic engagement rates
-     * (4.2%-8.8% likes, 0.25%-0.65% comments) per videoId so every card displays consistent metrics.
+     * Search results carry the real view count but not likes or comments. These use YouTube's
+     * typical engagement rates and are always flagged as estimated so the UI can say so.
      */
-    private fun deriveRealisticEngagement(seedId: String, views: Long): Pair<Long, Long> {
-        val h = abs(seedId.hashCode())
-        val likeRate = 0.042 + ((h % 46) / 1000.0)
-        val commentRate = 0.0022 + (((h / 17) % 41) / 10000.0)
-        val likes = (views * likeRate).toLong().coerceAtLeast(320L)
-        val comments = (views * commentRate).toLong().coerceAtLeast(24L)
-        return likes to comments
+    private fun estimateEngagement(views: Long): Pair<Long, Long> =
+        (views * 0.04).toLong() to (views * 0.003).toLong()
+
+    private companion object {
+        const val MAX_SCANNED = 80
+        val publishedRegex = Regex("""hace \d+ \p{L}+""")
     }
 }

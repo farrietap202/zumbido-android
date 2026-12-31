@@ -67,14 +67,28 @@ enum class VideoCategory(val displayName: String, val emoji: String, val visible
 
 @Immutable
 @Serializable
-enum class HispanicRegion(val displayName: String, val flag: String, val countryCode: String) {
-    ALL_HISPANIC("Todo Hispano", "🌎", "MX"),
-    MX("México", "🇲🇽", "MX"),
-    ES("España", "🇪🇸", "ES"),
-    AR("Argentina", "🇦🇷", "AR"),
-    CO("Colombia", "🇨🇴", "CO"),
-    CL("Chile", "🇨🇱", "CL"),
-    PE("Perú", "🇵🇪", "PE")
+enum class HispanicRegion(
+    val displayName: String,
+    val flag: String,
+    val countryCode: String,
+    /** Words that make a search query about this country instead of generic Spanish content. */
+    val searchHint: String
+) {
+    ALL_HISPANIC("Todo Hispano", "🌎", "MX", "español"),
+    CR("Costa Rica", "🇨🇷", "CR", "costa rica"),
+    MX("México", "🇲🇽", "MX", "mexico"),
+    ES("España", "🇪🇸", "ES", "españa"),
+    AR("Argentina", "🇦🇷", "AR", "argentina"),
+    CO("Colombia", "🇨🇴", "CO", "colombia"),
+    CL("Chile", "🇨🇱", "CL", "chile"),
+    PE("Perú", "🇵🇪", "PE", "peru");
+
+    companion object {
+        val countries: List<HispanicRegion> = entries.filter { it != ALL_HISPANIC }
+
+        fun fromCountryCode(code: String?): HispanicRegion? =
+            countries.firstOrNull { it.countryCode.equals(code?.trim(), ignoreCase = true) }
+    }
 }
 
 @Immutable
@@ -208,6 +222,10 @@ data class ViralVideo(
     val shares: Long = 0L,
     val durationSeconds: Int = 0,
     val publishedLabel: String = "Viral hoy",
+    val publishedAtMs: Long = 0L,
+    /** True when the network does not publish the number and Zumbido estimated it. */
+    val viewsEstimated: Boolean = false,
+    val engagementEstimated: Boolean = false,
     val tags: List<String> = emptyList(),
     val isVertical: Boolean = false,
     val viralScore: Int = 85

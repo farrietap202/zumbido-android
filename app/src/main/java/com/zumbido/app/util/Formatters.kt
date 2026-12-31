@@ -10,6 +10,18 @@ import kotlin.math.roundToInt
 
 object Formatters {
 
+    /** Neutral score for videos whose network publishes no numbers at all. */
+    const val UNKNOWN_VIRAL_SCORE = 75
+
+    private val diacritics = Regex("\\p{InCombiningDiacriticalMarks}+")
+    private val nonAlphanumeric = Regex("[^a-z0-9\\s]")
+    private val nonSlug = Regex("[^a-z0-9_]")
+    private val whitespace = Regex("\\s+")
+    private val hashtagRegex = Regex("""#([A-Za-zÀ-ÿ0-9_]{2,28})""")
+    private val viewCountRegex = Regex("""(\d+(?:[.,]\d+)*)\s*(mil\b|millones|millón|[kmb]\b)?""")
+    private val hexEntity = Regex("""&#x([0-9A-Fa-f]+);""")
+    private val decimalEntity = Regex("""&#(\d+);""")
+
     fun formatCompactCount(count: Long): String {
         return when {
             count >= 1_000_000_000L -> String.format(Locale.US, "%.1fB", count / 1_000_000_000.0)
@@ -18,6 +30,13 @@ object Formatters {
             count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0)
             else -> count.toString()
         }.replace(".0", "")
+    }
+
+    /** "1.2M", "~48K" when Zumbido estimated the number, or "—" when nobody knows it. */
+    fun metricLabel(count: Long, estimated: Boolean, exact: Boolean = false): String {
+        if (count <= 0L) return "—"
+        val text = if (exact && !estimated) formatExactCount(count) else formatCompactCount(count)
+        return if (estimated) "~$text" else text
     }
 
     fun formatExactCount(count: Long): String {
@@ -45,8 +64,7 @@ object Formatters {
             .replace("de ", "")
             .replace("\u00A0", " ")
             .trim()
-        val match = Regex("""(\d+(?:[.,]\d+)?)\s*([kmb]|mil|m\b|millones?)?""").find(cleaned)
-            ?: return cleaned.filter { it.isDigit() }.toLongOrNull() ?: 0L
+        val match = viewCountRegex.find(cleaned) ?: return 0L
         val numberText = match.groupValues[1]
         val suffix = match.groupValues[2]
 
@@ -71,6 +89,25 @@ object Formatters {
         return (base * mult).toLong().coerceAtLeast(0L)
     }
 
+    fun decodeHtmlEntities(input: String): String {
+        var result = input
+            .replace("&amp;", "&")
+            .replace("&quot;", "\"")
+            .replace("&#039;", "'")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+        result = hexEntity.replace(result) { m ->
+            val cp = m.groupValues[1].toIntOrNull(16)
+            if (cp != null) String(Character.toChars(cp)) else m.value
+        }
+        result = decimalEntity.replace(result) { m ->
+            val cp = m.groupValues[1].toIntOrNull()
+            if (cp != null) String(Character.toChars(cp)) else m.value
+        }
+        return result
+    }
+
     fun parseDurationText(raw: String?): Int {
         if (raw.isNullOrBlank()) return 0
         val parts = raw.trim().split(":").mapNotNull { it.filter(Char::isDigit).toIntOrNull() }
@@ -83,6 +120,7 @@ object Formatters {
     }
 
     fun computeViralScore(views: Long, likes: Long, comments: Long): Int {
+        if (views <= 0L) return UNKNOWN_VIRAL_SCORE
         val safeViews = views.coerceAtLeast(1L).toDouble()
         val volumeFactor = (ln(safeViews) / ln(50_000_000.0)).coerceIn(0.25, 1.0)
         val engagementRatio = ((likes * 1.0 + comments * 4.0) / safeViews).coerceIn(0.0, 0.25)
@@ -92,18 +130,18 @@ object Formatters {
 
     fun normalizeForSearch(input: String): String {
         val decomposed = Normalizer.normalize(input.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
+        return decomposed.replace(diacritics, "")
+            .replace(nonAlphanumeric, " ")
+            .replace(whitespace, " ")
             .trim()
     }
 
     fun normalizeTagSlug(input: String): String {
         val decomposed = Normalizer.normalize(input.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        return decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+        return decomposed.replace(diacritics, "")
             .replace("#", "")
             .replace("@", "")
-            .replace(Regex("[^a-z0-9_]"), "")
+            .replace(nonSlug, "")
             .trim()
     }
 
@@ -144,7 +182,7 @@ object Formatters {
     fun extractHashtags(text: String, maxCount: Int = 8): List<String> {
         if (text.isBlank()) return emptyList()
         val out = LinkedHashMap<String, String>()
-        for (match in Regex("""#([A-Za-zÀ-ÿ0-9_]{2,28})""").findAll(text)) {
+        for (match in hashtagRegex.findAll(text)) {
             val raw = match.groupValues[1]
             val slug = normalizeTagSlug(raw)
             if (slug.length < 2 || slug.all(Char::isDigit)) continue

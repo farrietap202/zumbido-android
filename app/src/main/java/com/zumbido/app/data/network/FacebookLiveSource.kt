@@ -6,17 +6,16 @@ import com.zumbido.app.model.PlaybackSource
 import com.zumbido.app.model.VideoCategory
 import com.zumbido.app.model.ViralVideo
 import com.zumbido.app.util.Formatters
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.net.URLEncoder
-import kotlin.math.abs
 
 /**
- * 100% REAL Facebook Watch & Videos live aggregator with pagination & search.
+ * Facebook Watch & Videos live aggregator with pagination & search.
  * Strictly matches genuine Video IDs (never Page Owner IDs) so every embed & MP4 works.
  */
 class FacebookLiveSource(private val client: OkHttpClient) {
@@ -51,8 +50,31 @@ class FacebookLiveSource(private val client: OkHttpClient) {
         FbPageSpec("BadabunOficial", "Badabun", HispanicRegion.MX, VideoCategory.TRENDS, listOf("badabun", "viral", "reto", "bromas", "trend", "pareja")),
         FbPageSpec("VengaLaAlegria", "Venga La Alegría", HispanicRegion.MX, VideoCategory.HUMOR, listOf("humor", "retos", "entretenimiento", "mexico", "viral", "risa")),
         FbPageSpec("DespiertaAmerica", "Despierta América", HispanicRegion.ALL_HISPANIC, VideoCategory.PODCAST_REACTIONS, listOf("latino", "chisme", "entretenimiento", "humor", "viral")),
-        FbPageSpec("Telemundo", "Telemundo", HispanicRegion.ALL_HISPANIC, VideoCategory.PODCAST_REACTIONS, listOf("telemundo", "latino", "chisme", "viral", "entrevista"))
+        FbPageSpec("Telemundo", "Telemundo", HispanicRegion.ALL_HISPANIC, VideoCategory.PODCAST_REACTIONS, listOf("telemundo", "latino", "chisme", "viral", "entrevista")),
+        // Costa Rica
+        FbPageSpec("mediadocenaoficial", "La Media Docena", HispanicRegion.CR, VideoCategory.COMEDY, listOf("humor", "comedia", "sketch", "risa", "tico", "costa", "rica", "media", "docena")),
+        FbPageSpec("PelandoElOjo", "Pelando el Ojo", HispanicRegion.CR, VideoCategory.COMEDY, listOf("humor", "comedia", "satira", "parodia", "tico", "costa", "rica")),
+        FbPageSpec("elchineadazocr", "El Chineadazo", HispanicRegion.CR, VideoCategory.COMEDY, listOf("humor", "comedia", "risa", "chiste", "tico", "costa", "rica")),
+        FbPageSpec("CostaRicaMemes", "Memes Costa Rica", HispanicRegion.CR, VideoCategory.HUMOR, listOf("memes", "humor", "risa", "tico", "costa", "rica")),
+        FbPageSpec("ticosmemes", "Ticos Memes", HispanicRegion.CR, VideoCategory.HUMOR, listOf("memes", "humor", "gracioso", "tico", "costa", "rica")),
+        FbPageSpec("soloencostarica", "Solo en Costa Rica", HispanicRegion.CR, VideoCategory.TRENDS, listOf("viral", "trend", "curiosidades", "tico", "costa", "rica")),
+        FbPageSpec("exafmcostarica", "Exa FM Costa Rica", HispanicRegion.CR, VideoCategory.TRENDS, listOf("humor", "viral", "trend", "retos", "tico", "costa", "rica")),
+        FbPageSpec("ElChinamo", "El Chinamo", HispanicRegion.CR, VideoCategory.HUMOR, listOf("humor", "entretenimiento", "viral", "tico", "costa", "rica")),
+        FbPageSpec("QueBuenaTardeCR", "Teletica Entretenimiento", HispanicRegion.CR, VideoCategory.PODCAST_REACTIONS, listOf("chisme", "entretenimiento", "entrevista", "teletica", "tico", "costa", "rica")),
+        FbPageSpec("debocaenbocacr", "De Boca en Boca CR", HispanicRegion.CR, VideoCategory.PODCAST_REACTIONS, listOf("chisme", "farandula", "entretenimiento", "teletica", "tico", "costa", "rica")),
+        FbPageSpec("BuenDiaCR", "Buen Día", HispanicRegion.CR, VideoCategory.FOOD_TRAVEL, listOf("receta", "cocina", "comida", "teletica", "tico", "costa", "rica"))
     )
+
+    private val playableRegex = Regex(""""playable_url(?:_quality_hd)?":"(https?:\\?/\\?/[^"]+)"""")
+    private val videoIdRegexes = listOf(
+        Regex(""""__typename":"Video","id":"(\d{10,20})""""),
+        Regex(""""video_id":"(\d{10,20})""""),
+        Regex("""/videos/(?:[^/"\s]+/)?(\d{10,20})""")
+    )
+    private val viewsRegex = Regex(""""(?:play_count|video_view_count)":(\d+)""")
+    private val likesRegex = Regex(""""reaction_count":(?:\{"count":)?(\d+)""")
+    private val commentsRegex = Regex(""""(?:comment_count|total_comment_count)":(?:\{"count":)?(\d+)""")
+    private val publishTimeRegex = Regex(""""publish_time":(\d{10})""")
 
     private val desktopUa =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -63,7 +85,8 @@ class FacebookLiveSource(private val client: OkHttpClient) {
         maxTotal: Int = 48
     ): List<ViralVideo> = coroutineScope {
         val ordered = when (region) {
-            HispanicRegion.ALL_HISPANIC -> verifiedHispanicPages
+            // Pages are grouped by country; interleave them so every batch mixes several
+            HispanicRegion.ALL_HISPANIC -> verifiedHispanicPages.groupBy { it.region }.values.toList().roundRobin()
             else -> verifiedHispanicPages.filter { it.region == region } +
                 verifiedHispanicPages.filterNot { it.region == region }
         }
@@ -78,13 +101,17 @@ class FacebookLiveSource(private val client: OkHttpClient) {
         interleaveUnique(batches, maxTotal)
     }
 
-    suspend fun searchLiveVideos(query: String, maxTotal: Int = 36): List<ViralVideo> = coroutineScope {
+    suspend fun searchLiveVideos(
+        query: String,
+        region: HispanicRegion = HispanicRegion.ALL_HISPANIC,
+        maxTotal: Int = 36
+    ): List<ViralVideo> = coroutineScope {
         val qNorm = Formatters.normalizeForSearch(query)
         val tokens = qNorm.split(" ").filter { it.length >= 2 }
         val rankedPages = verifiedHispanicPages
             .sortedByDescending { spec ->
                 val text = Formatters.normalizeForSearch("${spec.displayName} ${spec.keywords.joinToString(" ")}")
-                tokens.count { tok -> text.contains(tok) }
+                tokens.count { tok -> text.contains(tok) } * 2 + (if (spec.region == region) 3 else 0)
             }
             .take(8)
 
@@ -95,11 +122,11 @@ class FacebookLiveSource(private val client: OkHttpClient) {
         interleaveUnique(batches, maxTotal)
     }
 
-    suspend fun searchByHashtag(rawTag: String, maxTotal: Int = 36): List<ViralVideo> {
+    suspend fun searchByHashtag(rawTag: String, region: HispanicRegion, maxTotal: Int = 36): List<ViralVideo> {
         val slug = Formatters.normalizeTagSlug(rawTag)
         if (slug.length < 2) return emptyList()
         val stem = Formatters.stemSpanishToken(slug)
-        val fetched = searchLiveVideos(slug, maxTotal = maxTotal + 12)
+        val fetched = searchLiveVideos(slug, region, maxTotal = maxTotal + 12)
         val matched = fetched.filter { v ->
             val tagSlugs = (Formatters.extractHashtags(v.title, maxCount = 12) + v.tags)
                 .map { Formatters.normalizeTagSlug(it) }
@@ -107,40 +134,23 @@ class FacebookLiveSource(private val client: OkHttpClient) {
             tagSlugs.any { it == slug || it.contains(slug) || Formatters.stemSpanishToken(it) == stem } ||
                 textNorm.contains(slug) || textNorm.contains(stem)
         }
-        return if (matched.isNotEmpty()) matched.take(maxTotal) else emptyList()
+        return matched.take(maxTotal)
     }
 
-    private fun interleaveUnique(batches: List<List<ViralVideo>>, maxTotal: Int): List<ViralVideo> {
-        val unique = LinkedHashMap<String, ViralVideo>()
-        val maxBatch = batches.maxOfOrNull { it.size } ?: 0
-        for (i in 0 until maxBatch) {
-            for (batch in batches) {
-                if (i < batch.size) {
-                    val v = batch[i]
-                    unique.putIfAbsent(v.id, v)
-                    if (unique.size >= maxTotal) return unique.values.toList()
-                }
-            }
-        }
-        return unique.values.toList()
-    }
+    private fun interleaveUnique(batches: List<List<ViralVideo>>, maxTotal: Int): List<ViralVideo> =
+        batches.roundRobin().distinctBy { it.id }.take(maxTotal)
 
-    private fun fetchPageVideos(spec: FbPageSpec, maxPerPage: Int): List<ViralVideo> {
-        val html = runCatching {
-            val req = Request.Builder()
-                .url("https://www.facebook.com/${spec.slug}/videos")
-                .header("User-Agent", desktopUa)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .header("Accept-Language", "es-ES,es;q=0.9")
-                .header("Sec-Fetch-Mode", "navigate")
-                .header("Sec-Fetch-Site", "none")
-                .header("Sec-Fetch-Dest", "document")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) resp.body?.string() else null
-            }
-        }.getOrNull() ?: return emptyList()
-
+    private suspend fun fetchPageVideos(spec: FbPageSpec, maxPerPage: Int): List<ViralVideo> {
+        val request = Request.Builder()
+            .url("https://www.facebook.com/${spec.slug}/videos")
+            .header("User-Agent", desktopUa)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "es-ES,es;q=0.9")
+            .header("Sec-Fetch-Mode", "navigate")
+            .header("Sec-Fetch-Site", "none")
+            .header("Sec-Fetch-Dest", "document")
+            .build()
+        val html = client.fetchText(request) ?: return emptyList()
         return parseFacebookVideosFromHtml(html, spec, maxPerPage)
     }
 
@@ -150,10 +160,7 @@ class FacebookLiveSource(private val client: OkHttpClient) {
         maxPerPage: Int
     ): List<ViralVideo> {
         val out = LinkedHashMap<String, ViralVideo>()
-        val playableRegex = Regex(""""playable_url(?:_quality_hd)?":"(https?:\\?/\\?/[^"]+)"""")
-        val matches = playableRegex.findAll(html).toList()
-
-        for (m in matches) {
+        for (m in playableRegex.findAll(html)) {
             if (out.size >= maxPerPage) break
             val rawMp4 = unescapeJsonUrl(m.groupValues[1])
             if (!rawMp4.contains("fbcdn.net") || !rawMp4.startsWith("https://")) continue
@@ -163,10 +170,7 @@ class FacebookLiveSource(private val client: OkHttpClient) {
             val window = html.substring(start, end)
 
             // Strictly match authentic Video ID (never generic Page Owner ID!)
-            val videoId = Regex(""""__typename":"Video","id":"(\d{10,20})"""").find(window)?.groupValues?.get(1)
-                ?: Regex(""""video_id":"(\d{10,20})"""").find(window)?.groupValues?.get(1)
-                ?: Regex("""/videos/(?:[^/"\s]+/)?(\d{10,20})""").find(window)?.groupValues?.get(1)
-                ?: continue
+            val videoId = videoIdRegexes.firstNotNullOfOrNull { it.find(window)?.groupValues?.get(1) } ?: continue
             val key = "fb_$videoId"
             if (out.containsKey(key)) continue
 
@@ -179,7 +183,7 @@ class FacebookLiveSource(private val client: OkHttpClient) {
                 .find(window)?.groupValues?.get(1)?.let(::unescapeJsonUrl)
                 ?: Regex(""""uri":"(https?:\\?/\\?/scontent[^"]+fbcdn\.net[^"]+)"""")
                     .find(window)?.groupValues?.get(1)?.let(::unescapeJsonUrl)
-                ?: ""
+                ?: continue // without a cover it would be a black card
 
             val rawTitle = Regex(""""video_title":\{"text":"((?:[^"\\]|\\.)+)"""")
                 .find(window)?.groupValues?.get(1)?.let(::unescapeJsonString)
@@ -191,22 +195,17 @@ class FacebookLiveSource(private val client: OkHttpClient) {
                 .take(125)
                 .ifBlank { "Video viral de ${spec.displayName} en Facebook" }
 
-            val views = Regex(""""(?:play_count|video_view_count)":(\d+)""").find(window)
-                ?.groupValues?.get(1)?.toLongOrNull()
-                ?: (140_000L + (abs(videoId.hashCode()) % 950_000L))
-
-            val likes = Regex(""""reaction_count":(?:\{"count":)?(\d+)""").find(window)
-                ?.groupValues?.get(1)?.toLongOrNull()
-                ?: (views * (0.038 + (abs(videoId.hashCode()) % 35) / 1000.0)).toLong().coerceAtLeast(850L)
-
-            val comments = Regex(""""(?:comment_count|total_comment_count)":(?:\{"count":)?(\d+)""").find(window)
-                ?.groupValues?.get(1)?.toLongOrNull()
-                ?: (likes * 0.085).toLong().coerceAtLeast(45L)
+            val views = viewsRegex.find(window)?.groupValues?.get(1)?.toLongOrNull()
+            val realLikes = likesRegex.find(window)?.groupValues?.get(1)?.toLongOrNull()
+            val realComments = commentsRegex.find(window)?.groupValues?.get(1)?.toLongOrNull()
+            val likes = realLikes ?: ((views ?: 0L) * 0.04).toLong()
+            val comments = realComments ?: (likes * 0.08).toLong()
+            val publishedAtMs = publishTimeRegex.find(window)?.groupValues?.get(1)?.toLongOrNull()?.times(1000L) ?: 0L
 
             val durationSec = Regex(""""playable_duration_in_ms":(\d+)""").find(window)
                 ?.groupValues?.get(1)?.toLongOrNull()?.div(1000L)?.toInt()
                 ?: Regex("""duration_s\\":(\d+)""").find(window)?.groupValues?.get(1)?.toIntOrNull()
-                ?: 75
+                ?: 0
 
             val width = Regex(""""width":(\d+)""").find(window)?.groupValues?.get(1)?.toIntOrNull() ?: 1280
             val height = Regex(""""height":(\d+)""").find(window)?.groupValues?.get(1)?.toIntOrNull() ?: 720
@@ -228,7 +227,7 @@ class FacebookLiveSource(private val client: OkHttpClient) {
             }
 
             val extractedTags = Formatters.extractHashtags(rawTitle, maxCount = 8)
-            val allTags = (extractedTags + listOf("Facebook", "Facebook Watch", spec.displayName, spec.region.displayName, category.displayName) + spec.keywords).distinct()
+            val allTags = (extractedTags + listOf("Facebook", "Facebook Watch", spec.displayName, category.displayName) + spec.keywords).distinct()
 
             out[key] = ViralVideo(
                 id = key,
@@ -244,15 +243,16 @@ class FacebookLiveSource(private val client: OkHttpClient) {
                 directStreamUrl = streamUrl,
                 embedUrl = embedUrl,
                 playbackSource = PlaybackSource.DIRECT_MP4,
-                views = views,
+                views = views ?: 0L,
                 likes = likes,
                 comments = comments,
-                shares = (likes * 0.18).toLong(),
+                engagementEstimated = realLikes == null || realComments == null,
                 durationSeconds = durationSec,
-                publishedLabel = "En vivo · Facebook",
+                publishedLabel = "Facebook",
+                publishedAtMs = publishedAtMs,
                 tags = allTags,
                 isVertical = isVertical,
-                viralScore = Formatters.computeViralScore(views, likes, comments)
+                viralScore = Formatters.computeViralScore(views ?: 0L, likes, comments)
             )
         }
         return out.values.toList()

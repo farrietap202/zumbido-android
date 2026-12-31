@@ -7,7 +7,6 @@ import android.content.res.Configuration
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -111,6 +110,9 @@ fun rememberAdaptiveUiInfo(tvOverscanSafe: Boolean): AdaptiveUiInfo {
 /**
  * Adds unmistakable D-Pad / Android TV remote focus styling (glowing accent border + smooth scale)
  * while remaining completely transparent to touch users.
+ *
+ * Put it right before the clickable: it draws the clickable's own focus. It must not be focusable
+ * itself, or every element would take two presses on the remote (one to focus, one to enter).
  */
 fun Modifier.tvFocusRing(
     shape: Shape = RoundedCornerShape(16.dp),
@@ -136,5 +138,4 @@ fun Modifier.tvFocusRing(
                 Modifier
             }
         )
-        .focusable()
 }

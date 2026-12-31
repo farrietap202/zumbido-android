@@ -36,8 +36,8 @@ android {
         applicationId = "com.zumbido.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 190
-        versionName = "1.9.0"
+        versionCode = 200
+        versionName = "2.0.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -88,6 +88,14 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.all {
+            // ./gradlew testDebugUnitTest -Plive also checks the four networks for real
+            it.systemProperty("zumbido.live", project.hasProperty("live"))
+            it.testLogging.showStandardStreams = project.hasProperty("live")
+        }
+    }
+
     packaging {
         resources {
             excludes += setOf(
@@ -129,4 +137,6 @@ dependencies {
     implementation(libs.coil.compose)
 
     testImplementation(libs.junit)
+    // android.jar only ships stubs of org.json; the network parsers need the real one in unit tests
+    testImplementation(libs.org.json)
 }

@@ -1,15 +1,12 @@
 package com.zumbido.app.ui.player
 
-import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -83,6 +80,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.ContentScale
@@ -91,7 +91,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -112,6 +111,7 @@ import com.zumbido.app.ui.components.PlatformBadge
 import com.zumbido.app.ui.components.ViralScorePill
 import com.zumbido.app.ui.theme.AdaptiveUiInfo
 import com.zumbido.app.ui.theme.LocalZumbidoColors
+import com.zumbido.app.ui.theme.isAndroidTvDevice
 import com.zumbido.app.ui.theme.tvFocusRing
 import com.zumbido.app.util.Formatters
 
@@ -566,12 +566,24 @@ private fun NativeExoPlayerBox(
     var speed by remember { mutableFloatStateOf(1f) }
     var showControls by remember { mutableStateOf(true) }
 
-    val exoPlayer = remember(streamUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(streamUrl))
-            repeatMode = Player.REPEAT_MODE_ONE
-            playWhenReady = autoplay
-            prepare()
+    val exoPlayer = remember(streamUrl) { createLoopingPlayer(context, streamUrl, autoplay) }
+    PauseInBackground(exoPlayer)
+
+    // Remote control: with the video focused, OK plays and left/right seek; down enters the buttons.
+    val isTv = remember(context) { isAndroidTvDevice(context) }
+    val stageFocus = remember { FocusRequester() }
+    val controlsFocus = remember { FocusRequester() }
+    var stageFocused by remember { mutableStateOf(false) }
+    var controlFocused by remember { mutableStateOf(false) }
+    var enterControls by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isTv) {
+        if (isTv) runCatching { stageFocus.requestFocus() }
+    }
+    LaunchedEffect(enterControls, showControls) {
+        if (enterControls && showControls) {
+            runCatching { controlsFocus.requestFocus() }
+            enterControls = false
         }
     }
 
@@ -605,8 +617,8 @@ private fun NativeExoPlayerBox(
         }
     }
 
-    LaunchedEffect(showControls, isPlaying) {
-        if (showControls && isPlaying) {
+    LaunchedEffect(showControls, isPlaying, controlFocused) {
+        if (showControls && isPlaying && !controlFocused) {
             kotlinx.coroutines.delay(4_000L)
             showControls = false
         }
@@ -616,26 +628,31 @@ private fun NativeExoPlayerBox(
         modifier = modifier
             .background(Color.Black)
             .onPreviewKeyEvent { keyEvent ->
-                if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
-                    when (keyEvent.nativeKeyEvent.keyCode) {
-                        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                            showControls = true
-                            true
-                        }
-                        KeyEvent.KEYCODE_DPAD_LEFT -> {
-                            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
-                            showControls = true
-                            true
-                        }
-                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                            exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
-                            showControls = true
-                            true
-                        }
-                        else -> false
+                if (keyEvent.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                val handled = when (keyEvent.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (exoPlayer.playWhenReady) exoPlayer.pause() else exoPlayer.play()
+                        true
                     }
-                } else false
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> { exoPlayer.play(); true }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { exoPlayer.pause(); true }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { exoPlayer.seekBy(-10_000L); true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { exoPlayer.seekBy(10_000L); true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> stageFocused.also {
+                        if (it) { if (exoPlayer.playWhenReady) exoPlayer.pause() else exoPlayer.play() }
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> stageFocused.also { if (it) exoPlayer.seekBy(-10_000L) }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> stageFocused.also { if (it) exoPlayer.seekBy(10_000L) }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> stageFocused.also { if (it) enterControls = true }
+                    else -> false
+                }
+                if (handled) showControls = true
+                handled
+            }
+            .focusRequester(stageFocus)
+            .onFocusChanged {
+                stageFocused = it.isFocused
+                controlFocused = it.hasFocus && !it.isFocused
             }
             .clickable { showControls = !showControls }
     ) {
@@ -677,7 +694,7 @@ private fun NativeExoPlayerBox(
                     ActionCircleButton(
                         icon = Icons.Rounded.Replay10,
                         contentDescription = "Retroceder 10s",
-                        onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                        onClick = { exoPlayer.seekBy(-10_000L) },
                         tint = Color.White,
                         containerColor = Color.Black.copy(alpha = 0.6f),
                         size = 46.dp
@@ -688,12 +705,13 @@ private fun NativeExoPlayerBox(
                         onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
                         tint = Color.White,
                         containerColor = LocalZumbidoColors.current.accentPrimary,
-                        size = 58.dp
+                        size = 58.dp,
+                        modifier = Modifier.focusRequester(controlsFocus)
                     )
                     ActionCircleButton(
                         icon = Icons.Rounded.Forward10,
                         contentDescription = "Adelantar 10s",
-                        onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) },
+                        onClick = { exoPlayer.seekBy(10_000L) },
                         tint = Color.White,
                         containerColor = Color.Black.copy(alpha = 0.6f),
                         size = 46.dp
@@ -770,7 +788,12 @@ private fun NativeExoPlayerBox(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+/** Relative seek kept inside the video: seeking past the end would restart the loop. */
+private fun Player.seekBy(deltaMs: Long) {
+    val end = duration.takeIf { it > 0L }?.minus(500L)?.coerceAtLeast(0L) ?: Long.MAX_VALUE
+    seekTo((currentPosition + deltaMs).coerceIn(0L, end))
+}
+
 @Composable
 private fun SmartEmbedWebView(
     video: ViralVideo,
@@ -784,6 +807,16 @@ private fun SmartEmbedWebView(
 ) {
     var isLoading by remember(video.id, forceWebPage, reloadNonce) { mutableStateOf(true) }
     var customFullscreenView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    PauseInBackground(webViewRef)
+
+    // Back leaves the embed's own fullscreen first; without telling the page, its button stays broken
+    BackHandler(enabled = customFullscreenView != null) {
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        customFullscreenView = null
+    }
 
     Box(modifier = modifier.background(Color.Black)) {
         AndroidView(
@@ -794,21 +827,8 @@ private fun SmartEmbedWebView(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     setBackgroundColor(AndroidColor.BLACK)
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        mediaPlaybackRequiresUserGesture = false
-                        loadWithOverviewMode = true
-                        useWideViewPort = true
-                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        builtInZoomControls = false
-                        displayZoomControls = false
-                        setSupportMultipleWindows(false)
-                        userAgentString =
-                            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-                    }
+                    applyEmbedSettings()
+                    webViewRef = this
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView?,
@@ -873,9 +893,11 @@ private fun SmartEmbedWebView(
                     webChromeClient = object : WebChromeClient() {
                         override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                             customFullscreenView = view
+                            customViewCallback = callback
                         }
 
                         override fun onHideCustomView() {
+                            customViewCallback = null
                             customFullscreenView = null
                         }
                     }
@@ -1041,7 +1063,8 @@ private fun PlayerMetaSummary(
         )
 
         Text(
-            text = "${video.creatorName} (${video.creatorHandle}) · ${video.publishedLabel}",
+            text = listOf(video.creatorName, video.creatorHandle, video.publishedLabel)
+                .filter { it.isNotBlank() }.distinct().joinToString(" · "),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1073,10 +1096,18 @@ private fun PlayerMetaSummary(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
             ) {
-                StatColumn(Icons.Rounded.Visibility, Formatters.formatExactCount(video.views), "Vistas", ext.accentSecondary)
-                StatColumn(Icons.Rounded.FavoriteBorder, Formatters.formatExactCount(video.likes), "Likes", ext.accentPrimary)
-                StatColumn(Icons.Rounded.ChatBubbleOutline, Formatters.formatExactCount(video.comments), "Comentarios", ext.accentTertiary)
+                StatColumn(Icons.Rounded.Visibility, Formatters.metricLabel(video.views, video.viewsEstimated, exact = true), "Vistas", ext.accentSecondary)
+                StatColumn(Icons.Rounded.FavoriteBorder, Formatters.metricLabel(video.likes, video.engagementEstimated, exact = true), "Likes", ext.accentPrimary)
+                StatColumn(Icons.Rounded.ChatBubbleOutline, Formatters.metricLabel(video.comments, video.engagementEstimated, exact = true), "Comentarios", ext.accentTertiary)
             }
+        }
+
+        if (video.viewsEstimated || video.engagementEstimated) {
+            Text(
+                text = "~ cifra estimada: ${video.platform.displayName} no publica ese dato",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         // Action pills with Download button included
@@ -1273,7 +1304,7 @@ private fun RelatedVideoRow(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = "${video.creatorName} · ${Formatters.formatCompactCount(video.views)} vistas",
+                text = "${video.creatorName} · ${Formatters.metricLabel(video.views, video.viewsEstimated)} vistas",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

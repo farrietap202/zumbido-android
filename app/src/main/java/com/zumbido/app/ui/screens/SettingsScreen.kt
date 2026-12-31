@@ -424,7 +424,7 @@ fun SettingsScreen(
                 )
                 ToggleRow(
                     title = "Modo ahorro de datos",
-                    subtitle = "Reduce precargas en redes móviles",
+                    subtitle = "Solo carga más videos cuando tú lo pides",
                     checked = preferences.dataSaver,
                     onCheckedChange = { v -> onUpdatePreferences { it.copy(dataSaver = v) } }
                 )

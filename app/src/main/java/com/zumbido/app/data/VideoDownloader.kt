@@ -18,6 +18,12 @@ import com.zumbido.app.data.network.PlaybackResolver
 import com.zumbido.app.model.DownloadedVideo
 import com.zumbido.app.model.Platform
 import com.zumbido.app.model.ViralVideo
+import com.zumbido.app.util.MediaExpiry
+import java.io.File
+import java.io.FileOutputStream
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -29,11 +35,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
-import java.net.URLEncoder
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
 data class DownloadProgressState(
@@ -110,6 +111,7 @@ class VideoDownloader(
                 }
 
                 var downloadedBytes = 0L
+                var expectedBytes = -1L
                 client.newCall(reqBuilder.build()).execute().use { resp ->
                     if (!resp.isSuccessful) error("El servidor devolvió HTTP ${resp.code}")
                     val contentType = resp.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
@@ -117,7 +119,8 @@ class VideoDownloader(
                         error("El enlace devuelto no es un video MP4 válido")
                     }
                     val body = resp.body ?: error("Respuesta de video vacía")
-                    val totalBytes = body.contentLength().coerceAtLeast(1L)
+                    expectedBytes = body.contentLength()
+                    val totalBytes = expectedBytes.coerceAtLeast(1L)
                     val buffer = ByteArray(16 * 1024)
                     var lastEmit = 0L
 
@@ -144,7 +147,7 @@ class VideoDownloader(
                 }
 
                 // STRICT MP4 INTEGRITY CHECK: must be >= 32KB and have valid MP4 `ftyp` header!
-                if (downloadedBytes < 32_768L || !isValidMp4File(tempFile)) {
+                if (downloadedBytes < 32_768L || (expectedBytes > 0L && downloadedBytes != expectedBytes) || !isValidMp4File(tempFile)) {
                     error("El video descargado llegó incompleto o dañado. Se canceló para no guardar archivos corruptos.")
                 }
 
@@ -180,7 +183,7 @@ class VideoDownloader(
     ): String? {
         if (video.platform != Platform.YOUTUBE) {
             capturedMediaUrls[video.id]?.let { return it }
-            if (!video.directStreamUrl.isNullOrBlank() && video.directStreamUrl.startsWith("http")) {
+            if (video.directStreamUrl?.startsWith("http") == true && !MediaExpiry.isExpired(video.directStreamUrl)) {
                 return video.directStreamUrl
             }
         }
@@ -412,7 +415,7 @@ class VideoDownloader(
                         javaScriptEnabled = true
                         domStorageEnabled = true
                         mediaPlaybackRequiresUserGesture = false
-                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                         userAgentString = mobileUa
                     }
                     webViewClient = object : WebViewClient() {

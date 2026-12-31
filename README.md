@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/farrietap202/zumbido-android/releases/latest">
-    <img src="https://img.shields.io/badge/Descargar_APK-v1.9.0_Universal-FF2E63?style=for-the-badge&logo=android&logoColor=white" alt="Descargar APK" />
+    <img src="https://img.shields.io/badge/Descargar_APK-v2.0.0_Universal-FF2E63?style=for-the-badge&logo=android&logoColor=white" alt="Descargar APK" />
   </a>
   <img src="https://img.shields.io/badge/Android-7.0%2B_(API_24)-00C9A7?style=for-the-badge" alt="Android 7.0+" />
   <img src="https://img.shields.io/badge/Android_TV-Compatible-7B61FF?style=for-the-badge" alt="Android TV" />
@@ -21,7 +21,7 @@
 
 ## 📥 Descarga Directa (APK Listo para Instalar)
 
-👉 **[Descargar Zumbido-v1.9.0-universal.apk](https://github.com/farrietap202/zumbido-android/releases/download/v1.9.0/Zumbido-v1.9.0-universal.apk)**
+👉 **[Descargar Zumbido-v2.0.0-universal.apk](https://github.com/farrietap202/zumbido-android/releases/download/v2.0.0/Zumbido-v2.0.0-universal.apk)**
 
 Compatible con:
 - 📱 **Teléfonos Android** (vertical y horizontal, pantallas pequeñas a grandes)
@@ -35,8 +35,8 @@ Compatible con:
 ### 🌐 Agregador Multired en Español (En Vivo)
 - **4 Plataformas integradas**: **TikTok**, **Instagram**, **YouTube** y **Facebook**.
 - **Etiqueta visual de plataforma** en cada video con colores e íconos distintivos.
-- **Métricas completas**: visualizaciones, likes y comentarios visibles en las tarjetas y detallados en el reproductor.
-- **Filtro regional hispano**: Todo Hispanoamérica + España, o enfocado en 🇲🇽 México, 🇪🇸 España, 🇦🇷 Argentina, 🇨🇴 Colombia, 🇨🇱 Chile y 🇵🇪 Perú.
+- **Métricas claras**: visualizaciones, likes y comentarios en las tarjetas y el reproductor. Lo que una red no publica aparece como estimación (`~48K`) o como `—`.
+- **Filtro regional hispano**: Todo Hispanoamérica + España, o tu país primero: 🇨🇷 Costa Rica, 🇲🇽 México, 🇪🇸 España, 🇦🇷 Argentina, 🇨🇴 Colombia, 🇨🇱 Chile y 🇵🇪 Perú. La primera vez se elige solo según el país del teléfono.
 
 ### 🎛️ Filtros Avanzados y Modo Aleatorio
 - Filtra por **plataforma** (`Todas`, `TikTok`, `Instagram`, `YouTube`, `Facebook`).
@@ -57,7 +57,7 @@ Compatible con:
 
 ### ⬇️ Descargas MP4 Offline y Actualización Automática (OTA)
 - Descarga videos MP4 completos (incluyendo YouTube muxed con audio) a `Movies/Zumbido` con verificación de integridad `ftyp` y gestión/eliminación directa desde Biblioteca.
-- **Actualizador integrado** desde GitHub Releases con verificación automática y barra de progreso.
+- **Actualizador integrado** desde GitHub Releases con verificación automática, barra de progreso y comprobación de integridad (SHA-256) antes de instalar.
 
 ### 🎨 Personalización Total (Temas, Apariencias y Ajustes)
 - **4 Modos de tema**: `Oscuro`, `Claro`, `AMOLED Puro` y `Sistema`.
@@ -81,7 +81,15 @@ Compatible con:
 git clone https://github.com/farrietap202/zumbido-android.git
 cd zumbido-android
 gradle testDebugUnitTest assembleRelease
+gradle testDebugUnitTest -Plive   # además consulta las 4 redes de verdad
 ```
+
+### Publicar una versión
+
+1. Sube `versionCode` / `versionName` en `app/build.gradle.kts` y compila `assembleRelease` con la firma de siempre.
+2. Publica el release `vX.Y.Z` con el APK marcado como **pre-release**: las apps instaladas todavía no lo ven.
+3. El flujo *Smoke Test Release* actualiza la versión anterior a la nueva en un teléfono y un Android TV emulados.
+4. Si pasa, márcalo como **latest** y llegará por la actualización integrada.
 
 ---
 

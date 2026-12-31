@@ -103,7 +103,7 @@ fun HomeScreen(
     onReshuffle: () -> Unit,
     onSurpriseMe: () -> Unit,
     onRefresh: () -> Unit,
-    onLoadMore: () -> Unit,
+    onLoadMore: (auto: Boolean) -> Unit,
     onCheckAppUpdate: () -> Unit,
     onQuickToggleTheme: () -> Unit,
     onOpenImportUrl: () -> Unit,
@@ -119,6 +119,7 @@ fun HomeScreen(
     val columns = adaptive.gridColumns(preferences.layoutStyle)
     var regionMenuExpanded by remember { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    val platformCounts = remember(homeState.allVideos) { homeState.allVideos.groupingBy { it.platform }.eachCount() }
 
     val shouldAutoLoadMore by remember(filteredVideos.size, homeState.isLoadingMore, homeState.isRefreshing) {
         derivedStateOf {
@@ -129,7 +130,7 @@ fun HomeScreen(
     }
     LaunchedEffect(shouldAutoLoadMore) {
         if (shouldAutoLoadMore) {
-            onLoadMore()
+            onLoadMore(true)
         }
     }
 
@@ -486,7 +487,8 @@ fun HomeScreen(
                 item(span = { GridItemSpan(maxLineSpan) }, key = "top_trending_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionHeader(
-                            title = "Top Virales del Momento",
+                            title = if (preferences.region == HispanicRegion.ALL_HISPANIC) "Top Virales del Momento"
+                            else "Top en ${preferences.region.flag} ${preferences.region.displayName}",
                             icon = Icons.Rounded.LocalFireDepartment,
                             tint = ext.accentPrimary,
                             trailingText = "Top ${topTrending.size}"
@@ -520,7 +522,7 @@ fun HomeScreen(
                             )
                         }
                         items(Platform.entries) { platform ->
-                            val count = homeState.allVideos.count { it.platform == platform }
+                            val count = platformCounts[platform] ?: 0
                             ZumbidoFilterChip(
                                 label = "${platform.displayName} ($count)",
                                 selected = homeState.selectedPlatform == platform,
@@ -659,7 +661,7 @@ fun HomeScreen(
                             .padding(top = 8.dp, bottom = 12.dp)
                             .clip(btnShape)
                             .tvFocusRing(shape = btnShape, animationsEnabled = preferences.animationsEnabled)
-                            .clickable(enabled = !homeState.isLoadingMore, onClick = onLoadMore)
+                            .clickable(enabled = !homeState.isLoadingMore, onClick = { onLoadMore(false) })
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

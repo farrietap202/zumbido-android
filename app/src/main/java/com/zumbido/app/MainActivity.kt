@@ -35,8 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmark
@@ -44,6 +42,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -62,6 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -86,7 +86,6 @@ import com.zumbido.app.ui.components.HashtagActionDialog
 import com.zumbido.app.ui.components.ImportUrlDialog
 import com.zumbido.app.ui.components.SleepTimerReachedDialog
 import com.zumbido.app.ui.components.ZumbidoLogoBadge
-import com.zumbido.app.util.Formatters
 import com.zumbido.app.ui.player.ViralPlayerScreen
 import com.zumbido.app.ui.screens.HomeScreen
 import com.zumbido.app.ui.screens.SavedScreen
@@ -96,6 +95,7 @@ import com.zumbido.app.ui.screens.ZappingScreen
 import com.zumbido.app.ui.theme.LocalZumbidoColors
 import com.zumbido.app.ui.theme.ZumbidoTheme
 import com.zumbido.app.ui.theme.rememberAdaptiveUiInfo
+import com.zumbido.app.util.Formatters
 import kotlin.system.exitProcess
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
@@ -117,7 +117,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleIncomingShareIntent(intent)
+        // After a recreation the original intent is still there; do not reopen the shared video
+        if (savedInstanceState == null) handleIncomingShareIntent(intent)
 
         setContent {
             val preferences by viewModel.preferences.collectAsStateWithLifecycle()
@@ -151,6 +152,16 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onForegroundChanged(true)
+    }
+
+    override fun onStop() {
+        viewModel.onForegroundChanged(false)
+        super.onStop()
     }
 
     override fun onResume() {
@@ -245,9 +256,10 @@ private fun ZumbidoAppRoot(
         viewModel.setSearchMode(if (hashtagMode) SearchMode.HASHTAG else SearchMode.ALL)
     }
 
-    // Keep screen on when player is active if enabled in settings
-    DisposableEffect(activeVideo, preferences.keepScreenOn) {
-        if (activeVideo != null && preferences.keepScreenOn) {
+    // Keep screen on while something is playing (player or Zapping) if enabled in settings
+    val isWatching = (activeVideo != null || currentTab == MainTab.ZAPPING) && !sleepTimerExpired
+    DisposableEffect(isWatching, preferences.keepScreenOn) {
+        if (isWatching && preferences.keepScreenOn) {
             activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -282,7 +294,7 @@ private fun ZumbidoAppRoot(
         runCatching {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-${preferences.region.countryCode}")
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el video viral o creador que buscas...")
             }
             voiceLauncher.launch(intent)
@@ -403,6 +415,7 @@ private fun ZumbidoAppRoot(
                             cacheSizeBytes = cacheSizeBytes,
                             updateStatus = updateStatus,
                             adaptive = adaptive,
+                            zappingPlaybackEnabled = activeVideo == null && !sleepTimerExpired,
                             onCheckAppUpdate = { viewModel.checkForAppUpdate(manualRequest = true) },
                             onLaunchVoiceSearch = ::launchVoiceSearch,
                             onOpenImportDialog = { showImportDialog = true },
@@ -445,6 +458,7 @@ private fun ZumbidoAppRoot(
                             cacheSizeBytes = cacheSizeBytes,
                             updateStatus = updateStatus,
                             adaptive = adaptive,
+                            zappingPlaybackEnabled = activeVideo == null && !sleepTimerExpired,
                             onCheckAppUpdate = { viewModel.checkForAppUpdate(manualRequest = true) },
                             onLaunchVoiceSearch = ::launchVoiceSearch,
                             onOpenImportDialog = { showImportDialog = true },
@@ -700,6 +714,7 @@ private fun TabContentHost(
     cacheSizeBytes: Long,
     updateStatus: UpdateCheckStatus,
     adaptive: com.zumbido.app.ui.theme.AdaptiveUiInfo,
+    zappingPlaybackEnabled: Boolean,
     onCheckAppUpdate: () -> Unit,
     onLaunchVoiceSearch: () -> Unit,
     onOpenImportDialog: () -> Unit,
@@ -728,7 +743,7 @@ private fun TabContentHost(
             onReshuffle = viewModel::reshuffleNow,
             onSurpriseMe = viewModel::openSurpriseVideo,
             onRefresh = { viewModel.refreshFeed() },
-            onLoadMore = viewModel::loadMoreHomeVideos,
+            onLoadMore = { auto -> viewModel.loadMoreHomeVideos(auto) },
             onCheckAppUpdate = onCheckAppUpdate,
             onQuickToggleTheme = {
                 viewModel.updatePreferences { prefs ->
@@ -749,6 +764,7 @@ private fun TabContentHost(
             videos = zappingVideos,
             allCatalogVideos = homeState.allVideos,
             zappingState = zappingState,
+            playbackEnabled = zappingPlaybackEnabled,
             trendingHashtags = trendingHashtags,
             favoriteIds = favoriteIds,
             preferences = preferences,
@@ -758,7 +774,8 @@ private fun TabContentHost(
             onClearFilters = viewModel::clearZappingFilters,
             onResolveInlineVideo = viewModel::resolveForInlineZapping,
             onCapturedMediaUrl = viewModel::registerCapturedMediaUrl,
-            onLoadMore = viewModel::loadMoreHomeVideos,
+            onLoadMore = { auto -> viewModel.loadMoreHomeVideos(auto, zappingState.selectedPlatform) },
+            onReshuffle = viewModel::reshuffleZapping,
             onOpenFullDetails = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onDownloadVideo = viewModel::downloadVideo,
@@ -788,7 +805,7 @@ private fun TabContentHost(
             onClearFilters = viewModel::clearSearchFilters,
             onRemoveHistory = viewModel::removeSearchHistoryItem,
             onClearHistory = viewModel::clearSearchHistory,
-            onLoadMoreSearch = viewModel::loadMoreSearchResults,
+            onLoadMoreSearch = { auto -> viewModel.loadMoreSearchResults(auto) },
             onOpenVideo = viewModel::openVideo,
             onToggleFavorite = viewModel::toggleFavorite,
             onDownloadVideo = viewModel::downloadVideo,

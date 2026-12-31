@@ -9,8 +9,9 @@ import coil.request.CachePolicy
 import com.zumbido.app.data.AppUpdater
 import com.zumbido.app.data.SettingsRepository
 import com.zumbido.app.data.ViralRepository
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
 
 class ZumbidoApplication : Application(), ImageLoaderFactory {
 
@@ -26,6 +27,8 @@ class ZumbidoApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         okHttpClient = OkHttpClient.Builder()
+            // Reels and Facebook pages are resolved in parallel against a single host
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 10 })
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(14, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)

@@ -113,7 +113,7 @@ fun SearchScreen(
     onClearFilters: () -> Unit,
     onRemoveHistory: (String) -> Unit,
     onClearHistory: () -> Unit,
-    onLoadMoreSearch: () -> Unit,
+    onLoadMoreSearch: (auto: Boolean) -> Unit,
     onOpenVideo: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
     onDownloadVideo: (ViralVideo) -> Unit,
@@ -146,7 +146,7 @@ fun SearchScreen(
     }
     LaunchedEffect(shouldAutoLoadMore) {
         if (shouldAutoLoadMore) {
-            onLoadMoreSearch()
+            onLoadMoreSearch(true)
         }
     }
 
@@ -410,6 +410,7 @@ fun SearchScreen(
                                 SortMode.MOST_VIRAL,
                                 SortMode.MOST_LIKED,
                                 SortMode.MOST_COMMENTED,
+                                SortMode.RECENT,
                                 SortMode.RANDOM
                             )
                         ) { sort ->
@@ -682,7 +683,7 @@ fun SearchScreen(
                             .padding(top = 6.dp, bottom = 12.dp)
                             .clip(btnShape)
                             .tvFocusRing(shape = btnShape, animationsEnabled = preferences.animationsEnabled)
-                            .clickable(enabled = !searchState.isLoadingMore, onClick = onLoadMoreSearch)
+                            .clickable(enabled = !searchState.isLoadingMore, onClick = { onLoadMoreSearch(false) })
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

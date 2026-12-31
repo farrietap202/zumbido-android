@@ -1,13 +1,10 @@
 package com.zumbido.app.ui.screens
 
-import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.view.KeyEvent
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.OptIn
@@ -21,9 +18,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -81,7 +80,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -105,7 +103,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -113,6 +110,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.zumbido.app.data.network.runCatchingCancellable
 import com.zumbido.app.model.HashtagTrend
 import com.zumbido.app.model.Platform
 import com.zumbido.app.model.UserPreferences
@@ -125,6 +123,9 @@ import com.zumbido.app.ui.components.PlatformBadge
 import com.zumbido.app.ui.components.ViralScorePill
 import com.zumbido.app.ui.components.ZumbidoFilterChip
 import com.zumbido.app.ui.components.platformIcon
+import com.zumbido.app.ui.player.PauseInBackground
+import com.zumbido.app.ui.player.applyEmbedSettings
+import com.zumbido.app.ui.player.createLoopingPlayer
 import com.zumbido.app.ui.theme.AdaptiveUiInfo
 import com.zumbido.app.ui.theme.LocalZumbidoColors
 import com.zumbido.app.util.Formatters
@@ -142,6 +143,8 @@ fun ZappingScreen(
     videos: List<ViralVideo>,
     allCatalogVideos: List<ViralVideo>,
     zappingState: ZappingUiState,
+    /** False while the full player or a dialog is on top, so two videos never sound at once. */
+    playbackEnabled: Boolean,
     trendingHashtags: List<HashtagTrend>,
     favoriteIds: Set<String>,
     preferences: UserPreferences,
@@ -151,7 +154,8 @@ fun ZappingScreen(
     onClearFilters: () -> Unit,
     onResolveInlineVideo: suspend (ViralVideo) -> ViralVideo,
     onCapturedMediaUrl: (String, String) -> Unit,
-    onLoadMore: () -> Unit,
+    onLoadMore: (auto: Boolean) -> Unit,
+    onReshuffle: () -> Unit,
     onOpenFullDetails: (ViralVideo) -> Unit,
     onToggleFavorite: (ViralVideo) -> Unit,
     onDownloadVideo: (ViralVideo) -> Unit,
@@ -160,26 +164,12 @@ fun ZappingScreen(
 ) {
     val ext = LocalZumbidoColors.current
     val scope = rememberCoroutineScope()
-    var shuffleNonce by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var globalMuted by remember { mutableStateOf(false) }
     var showFiltersDrawer by remember { mutableStateOf(false) }
     var hashtagDraft by remember { mutableStateOf("") }
 
     val hasActiveFilter = zappingState.selectedPlatform != null || !zappingState.selectedHashtag.isNullOrBlank()
     val hiddenCount = preferences.hiddenHashtags.size
-
-    val feedList = remember(
-        videos.size,
-        zappingState.selectedPlatform,
-        zappingState.selectedHashtag,
-        shuffleNonce
-    ) {
-        if (!zappingState.selectedHashtag.isNullOrBlank()) {
-            videos
-        } else {
-            videos.shuffled(java.util.Random(shuffleNonce))
-        }
-    }
 
     val platformCounts = remember(allCatalogVideos) {
         Platform.entries.associateWith { p -> allCatalogVideos.count { it.platform == p } }
@@ -193,7 +183,7 @@ fun ZappingScreen(
             .background(Color.Black)
     ) {
         // Main Vertical Pager or Empty/Loading State
-        if (feedList.isEmpty()) {
+        if (videos.isEmpty()) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -260,7 +250,7 @@ fun ZappingScreen(
                                     label = "Cargar más",
                                     selected = false,
                                     onDarkOverlay = true,
-                                    onClick = onLoadMore
+                                    onClick = { onLoadMore(false) }
                                 )
                             }
                         }
@@ -268,15 +258,15 @@ fun ZappingScreen(
                 }
             }
         } else {
-            val pagerState = rememberPagerState(pageCount = { feedList.size })
+            val pagerState = rememberPagerState(pageCount = { videos.size })
 
-            LaunchedEffect(zappingState.selectedPlatform, zappingState.selectedHashtag, shuffleNonce) {
+            LaunchedEffect(zappingState.selectedPlatform, zappingState.selectedHashtag, zappingState.shuffleSeed) {
                 pagerState.scrollToPage(0)
             }
 
-            LaunchedEffect(pagerState.currentPage, feedList.size) {
-                if (feedList.size > 4 && pagerState.currentPage >= feedList.size - 5 && !hasActiveFilter) {
-                    onLoadMore()
+            LaunchedEffect(pagerState.currentPage, videos.size) {
+                if (videos.size > 4 && pagerState.currentPage >= videos.size - 5 && zappingState.selectedHashtag.isNullOrBlank()) {
+                    onLoadMore(true)
                 }
             }
 
@@ -287,7 +277,7 @@ fun ZappingScreen(
                         if (keyEvent.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                             when (keyEvent.nativeKeyEvent.keyCode) {
                                 KeyEvent.KEYCODE_DPAD_DOWN -> {
-                                    val next = (pagerState.currentPage + 1).coerceAtMost(feedList.lastIndex)
+                                    val next = (pagerState.currentPage + 1).coerceAtMost(videos.lastIndex)
                                     scope.launch { pagerState.animateScrollToPage(next) }
                                     true
                                 }
@@ -312,16 +302,18 @@ fun ZappingScreen(
                 VerticalPager(
                     state = pagerState,
                     beyondViewportPageCount = 0,
+                    // Stay on the video being watched when the list around it changes
+                    key = { videos[it].id },
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
-                    val video = feedList[page]
-                    val isActive = pagerState.currentPage == page
+                    val video = videos[page]
+                    val isActive = playbackEnabled && pagerState.settledPage == page
                     val isFav = favoriteIds.contains(video.id)
 
                     ZappingVideoPage(
                         video = video,
                         pageIndex = page,
-                        totalCount = feedList.size,
+                        totalCount = videos.size,
                         isActive = isActive,
                         isMuted = globalMuted,
                         isFavorite = isFav,
@@ -334,7 +326,7 @@ fun ZappingScreen(
                             scope.launch { pagerState.animateScrollToPage((page - 1).coerceAtLeast(0)) }
                         },
                         onNextPage = {
-                            scope.launch { pagerState.animateScrollToPage((page + 1).coerceAtMost(feedList.lastIndex)) }
+                            scope.launch { pagerState.animateScrollToPage((page + 1).coerceAtMost(videos.lastIndex)) }
                         },
                         onOpenFullDetails = { onOpenFullDetails(video) },
                         onToggleFavorite = { onToggleFavorite(video) },
@@ -346,7 +338,7 @@ fun ZappingScreen(
                 }
 
                 // Thin top position progress bar
-                val progress = ((pagerState.currentPage + 1).toFloat() / feedList.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                val progress = ((pagerState.currentPage + 1).toFloat() / videos.size.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
                 LinearProgressIndicator(
                     progress = { progress },
                     color = ext.accentPrimary,
@@ -444,7 +436,7 @@ fun ZappingScreen(
                     ActionCircleButton(
                         icon = Icons.Rounded.Shuffle,
                         contentDescription = "Mezclar",
-                        onClick = { shuffleNonce = System.nanoTime() },
+                        onClick = onReshuffle,
                         tint = Color.White,
                         containerColor = Color.Black.copy(alpha = 0.55f),
                         size = 38.dp
@@ -705,12 +697,27 @@ private fun ZappingVideoPage(
     val heartScale = remember { Animatable(0f) }
     val heartAlpha = remember { Animatable(0f) }
 
+    fun likeWithHeart() {
+        if (!isFavorite) onToggleFavorite()
+        scope.launch {
+            heartScale.snapTo(0.4f)
+            heartAlpha.snapTo(1f)
+            launch {
+                heartScale.animateTo(
+                    1.25f,
+                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
+                )
+            }
+            heartAlpha.animateTo(0f, animationSpec = tween(durationMillis = 650, delayMillis = 120))
+        }
+    }
+
     LaunchedEffect(video.id, isActive) {
         if (isActive && resolvedVideo.directStreamUrl.isNullOrBlank() &&
             (video.platform == Platform.TIKTOK || video.platform == Platform.FACEBOOK)
         ) {
             isResolving = true
-            resolvedVideo = runCatching { onResolveInlineVideo(video) }.getOrDefault(video)
+            resolvedVideo = runCatchingCancellable { onResolveInlineVideo(video) }.getOrDefault(video)
             isResolving = false
         }
     }
@@ -720,22 +727,7 @@ private fun ZappingVideoPage(
             .fillMaxSize()
             .background(Color.Black)
             .pointerInput(video.id, isFavorite) {
-                detectTapGestures(
-                    onDoubleTap = {
-                        if (!isFavorite) onToggleFavorite()
-                        scope.launch {
-                            heartScale.snapTo(0.4f)
-                            heartAlpha.snapTo(1f)
-                            launch {
-                                heartScale.animateTo(
-                                    1.25f,
-                                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy)
-                                )
-                            }
-                            heartAlpha.animateTo(0f, animationSpec = tween(durationMillis = 650, delayMillis = 120))
-                        }
-                    }
-                )
+                detectTapGestures(onDoubleTap = { likeWithHeart() })
             }
     ) {
         AsyncImage(
@@ -753,6 +745,7 @@ private fun ZappingVideoPage(
                     isVertical = resolvedVideo.isVertical,
                     isMuted = isMuted,
                     onError = { exoFailed = true },
+                    onDoubleTap = ::likeWithHeart,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (!isResolving) {
@@ -810,17 +803,17 @@ private fun ZappingVideoPage(
         ) {
             ZappingMetricPill(
                 icon = Icons.Rounded.Visibility,
-                value = Formatters.formatCompactCount(video.views),
+                value = Formatters.metricLabel(video.views, video.viewsEstimated),
                 tint = ext.accentSecondary
             )
             ZappingMetricPill(
                 icon = Icons.Rounded.Favorite,
-                value = Formatters.formatCompactCount(video.likes),
+                value = Formatters.metricLabel(video.likes, video.engagementEstimated),
                 tint = ext.accentPrimary
             )
             ZappingMetricPill(
                 icon = Icons.Rounded.ChatBubbleOutline,
-                value = Formatters.formatCompactCount(video.comments),
+                value = Formatters.metricLabel(video.comments, video.engagementEstimated),
                 tint = Color.White
             )
             ActionCircleButton(
@@ -954,13 +947,14 @@ private fun ZappingVideoPage(
     }
 }
 
-@OptIn(UnstableApi::class)
+@OptIn(UnstableApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun ZappingInlineExoPlayer(
     streamUrl: String,
     isVertical: Boolean,
     isMuted: Boolean,
     onError: () -> Unit,
+    onDoubleTap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -968,14 +962,9 @@ private fun ZappingInlineExoPlayer(
     var isBuffering by remember(streamUrl) { mutableStateOf(true) }
 
     val exoPlayer = remember(streamUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(streamUrl))
-            repeatMode = Player.REPEAT_MODE_ONE
-            volume = if (isMuted) 0f else 1f
-            playWhenReady = true
-            prepare()
-        }
+        createLoopingPlayer(context, streamUrl, autoplay = true).apply { volume = if (isMuted) 0f else 1f }
     }
+    PauseInBackground(exoPlayer)
 
     LaunchedEffect(isMuted) {
         exoPlayer.volume = if (isMuted) 0f else 1f
@@ -985,6 +974,10 @@ private fun ZappingInlineExoPlayer(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                isPaused = !playWhenReady
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -1001,15 +994,11 @@ private fun ZappingInlineExoPlayer(
     Box(
         modifier = modifier
             .background(Color.Black)
-            .clickable {
-                if (exoPlayer.isPlaying) {
-                    exoPlayer.pause()
-                    isPaused = true
-                } else {
-                    exoPlayer.play()
-                    isPaused = false
-                }
-            }
+            // The player sits on top of the page, so it has to handle the double tap itself
+            .combinedClickable(
+                onClick = { if (exoPlayer.playWhenReady) exoPlayer.pause() else exoPlayer.play() },
+                onDoubleClick = onDoubleTap
+            )
     ) {
         AndroidView(
             factory = { ctx ->
@@ -1050,7 +1039,6 @@ private fun ZappingInlineExoPlayer(
     }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun ZappingInlineWebView(
     video: ViralVideo,
@@ -1059,6 +1047,8 @@ private fun ZappingInlineWebView(
     modifier: Modifier = Modifier
 ) {
     var isLoading by remember(video.id) { mutableStateOf(true) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    PauseInBackground(webViewRef)
 
     Box(modifier = modifier.background(Color.Black)) {
         AndroidView(
@@ -1069,18 +1059,8 @@ private fun ZappingInlineWebView(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     setBackgroundColor(AndroidColor.BLACK)
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        mediaPlaybackRequiresUserGesture = false
-                        loadWithOverviewMode = true
-                        useWideViewPort = true
-                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        userAgentString =
-                            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-                    }
+                    applyEmbedSettings()
+                    webViewRef = this
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView?,

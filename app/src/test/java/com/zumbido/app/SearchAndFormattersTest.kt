@@ -54,6 +54,10 @@ class SearchAndFormattersTest {
         assertEquals(1_400_000L, Formatters.parseSpanishViewCount("1,4 M de visualizaciones"))
         assertEquals(250_000L, Formatters.parseSpanishViewCount("250 K vistas"))
         assertEquals(12_345L, Formatters.parseSpanishViewCount("12.345 visualizaciones"))
+        assertEquals(12_000L, Formatters.parseSpanishViewCount("12 mil vistas"))
+        assertEquals(3_000_000L, Formatters.parseSpanishViewCount("3 millones de vistas"))
+        assertEquals(1_234_567L, Formatters.parseSpanishViewCount("1.234.567 visualizaciones"))
+        assertEquals(1_424L, Formatters.parseSpanishViewCount("1,424"))
     }
 
     @Test
