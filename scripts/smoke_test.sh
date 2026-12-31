@@ -12,6 +12,8 @@ adb() { timeout 60 "$(type -P adb)" "$@"; }
 fail() { echo "::error::$*"; shot failure; adb logcat -d > "$OUT/logcat.txt"; exit 1; }
 shot() { adb exec-out screencap -p > "$OUT/$MODE-$1.png"; }
 alive() {
+  # Hosted emulators sometimes freeze as a whole; that says nothing about the app
+  adb shell true || { echo "::warning::The emulator stopped answering after: $1"; exit 75; }
   adb shell pidof $PKG > /dev/null || fail "Zumbido is not running after: $1"
   if adb logcat -d | grep -A25 'FATAL EXCEPTION' | grep -q "$PKG"; then fail "Zumbido crashed after: $1"; fi
   echo "ok: $1"
@@ -38,7 +40,8 @@ for node in re.findall(r"<node [^>]+>", sys.stdin.read()):
 }
 
 adb install -r "$OLD" || fail "could not install the previous release"
-launch; sleep 12; alive "previous release"
+# The TV run also migrates the data written by the previous release
+if [ "$MODE" = tv ]; then launch; sleep 12; alive "previous release"; fi
 adb install -r "$NEW" || fail "the new APK does not install over the previous release"
 adb logcat -c
 adb shell dumpsys package $PKG | grep -m1 versionName

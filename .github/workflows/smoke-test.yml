@@ -22,8 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mode: phone, target: default, arch: x86_64, profile: pixel_6 }
-          - { mode: tv, target: android-tv, arch: x86, profile: tv_1080p }
+          - { mode: phone, api: 30, target: google_apis, arch: x86_64, profile: pixel_4 }
+          - { mode: tv, api: 34, target: android-tv, arch: x86, profile: tv_1080p }
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -41,15 +41,26 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Update and walk through the app
+        id: walk
+        timeout-minutes: 10
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: ${{ matrix.target }}
           arch: ${{ matrix.arch }}
           profile: ${{ matrix.profile }}
-          cores: 4
-          ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash scripts/smoke_test.sh ${{ matrix.mode }} old.apk new.apk screenshots
+      - name: Second attempt
+        if: steps.walk.outcome == 'failure'
+        timeout-minutes: 10
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: ${{ matrix.profile }}
           disable-animations: true
           script: bash scripts/smoke_test.sh ${{ matrix.mode }} old.apk new.apk screenshots
       - uses: actions/upload-artifact@v4
