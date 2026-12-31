@@ -366,13 +366,15 @@ fun HomeScreen(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier.padding(horizontal = 10.dp)
+                                modifier = Modifier.padding(horizontal = 7.dp)
                             ) {
                                 Text(
                                     text = "${preferences.region.flag} ${if (preferences.region == HispanicRegion.ALL_HISPANIC) "Hispano" else preferences.region.displayName}",
                                     style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    // Long names give way to the arrow, not the other way round
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
                                 Spacer(Modifier.width(2.dp))
                                 Icon(

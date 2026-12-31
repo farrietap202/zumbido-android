@@ -2,7 +2,9 @@ package com.zumbido.app.ui.player
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.compose.runtime.Composable
@@ -71,6 +73,11 @@ private fun OnAppVisibility(key: Any?, onHidden: () -> Unit, onVisible: () -> Un
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+}
+
+/** Hides the giant grey "play" icon that WebView draws while a video has no frame yet. */
+internal open class EmbedChromeClient : WebChromeClient() {
+    override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 }
 
 private const val EMBED_USER_AGENT =

@@ -123,6 +123,7 @@ import com.zumbido.app.ui.components.PlatformBadge
 import com.zumbido.app.ui.components.ViralScorePill
 import com.zumbido.app.ui.components.ZumbidoFilterChip
 import com.zumbido.app.ui.components.platformIcon
+import com.zumbido.app.ui.player.EmbedChromeClient
 import com.zumbido.app.ui.player.PauseInBackground
 import com.zumbido.app.ui.player.applyEmbedSettings
 import com.zumbido.app.ui.player.createLoopingPlayer
@@ -1061,6 +1062,7 @@ private fun ZappingInlineWebView(
                     setBackgroundColor(AndroidColor.BLACK)
                     applyEmbedSettings()
                     webViewRef = this
+                    webChromeClient = EmbedChromeClient()
                     webViewClient = object : WebViewClient() {
                         override fun shouldInterceptRequest(
                             view: WebView?,

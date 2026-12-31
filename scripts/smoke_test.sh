@@ -51,7 +51,7 @@ if [ "$MODE" = tv ]; then
   press() { for key in "$@"; do adb shell input keyevent "KEYCODE_$key"; sleep 1; done; }
   press DPAD_DOWN DPAD_RIGHT; shot 02-focus-content
   press DPAD_DOWN; shot 03-focus-next
-  tap_focus=$(dump | grep -c 'focused="true"'); echo "focused elements: $tap_focus"
+  # No uiautomator here: on the TV image it freezes the emulator while a video is playing
   press DPAD_CENTER; sleep 12; alive "one press of OK"; shot 04-after-ok
   press DPAD_DOWN DPAD_RIGHT DPAD_CENTER; sleep 2; alive "remote control navigation"; shot 05-navigation
   press BACK; sleep 3; alive "back"; shot 06-back

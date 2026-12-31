@@ -890,7 +890,7 @@ private fun SmartEmbedWebView(
                             return !(target.startsWith("http://") || target.startsWith("https://"))
                         }
                     }
-                    webChromeClient = object : WebChromeClient() {
+                    webChromeClient = object : EmbedChromeClient() {
                         override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                             customFullscreenView = view
                             customViewCallback = callback
